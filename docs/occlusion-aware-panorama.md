@@ -15,7 +15,7 @@ After destination verification and the proximity gate, the server compares the c
 | `NOT_VISIBLE` | No matching entrance can be found. |
 | `UNCERTAIN` | Evidence is missing, ambiguous or contradictory. Malformed model output receives this classification. |
 
-Verification requires a map-consistent storefront match, a visible door in both images, matching doorway geometry, and a door heading consistent with the mapped entrance. A sign alone supplies storefront evidence. A blocked or missing door in the current photo, or an incompatible entrance layout, prevents a later camera from restoring verification.
+Verification requires a map-consistent storefront match, a visible door in both images, matching doorway geometry, and a door heading consistent with the mapped entrance. A sign alone supplies storefront evidence. A blocked or missing door in the current photo, or an incompatible entrance layout, prevents a later camera from restoring verification, so the search stops there instead of downloading another camera. An obstruction seen only in the panorama still lets the search try another camera.
 
 The search shares one 45-second deadline and examines at most three distinct camera IDs, including rejected cameras. Each experimental vision call for current-view matching, destination matching or entrance assessment also has an eight-second cap. A dashboard retry pinned to the original camera stays pinned. Alternative cameras are nearby viewpoints. The system does not retrieve historical capture periods. Historical imagery alone cannot verify the present doorway.
 

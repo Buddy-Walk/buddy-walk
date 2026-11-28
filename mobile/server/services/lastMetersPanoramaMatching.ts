@@ -199,6 +199,8 @@ export async function matchPanoramaHeadings(
         }
         return matched;
       }
+      // No camera can verify a door the live photo rules out, so skip the paid alternative downloads.
+      if (assessment?.currentPhotoRejected) return entranceExit();
       trial.stage("alternative panorama download");
       const next = attempt < MAX_PANORAMAS ? await nextPanorama(input, panorama) : undefined;
       if (expired()) return budgetExit(assessment);

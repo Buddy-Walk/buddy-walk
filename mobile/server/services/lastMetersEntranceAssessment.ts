@@ -40,6 +40,11 @@ export class LastMetersEntranceAssessment {
     this.requestsAtFirstCamera = input.budget.apiRequests;
   }
 
+  /** The live photo itself rules out verification, so no other camera can verify this Trial's entrance. */
+  get currentPhotoRejected(): boolean {
+    return this.currentPhotoContradiction;
+  }
+
   examine(metadata: StreetViewMetadata): void {
     this.currentVerified = false;
     this.verifiedHeading = undefined;

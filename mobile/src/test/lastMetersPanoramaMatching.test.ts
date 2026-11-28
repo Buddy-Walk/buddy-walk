@@ -679,11 +679,18 @@ test("a store sign without a visible door cannot authorize an experimental entra
   assert.equal(entranceReport(await saved()).entranceVerified, false);
 });
 
-test("an obstructed current photo cannot be overridden by a later contradictory camera assessment", async t => {
-  const { result, saved } = await match(t, world({ occlusion: true, panoramaDates: ["2025-01", "2025-02"],
+test("an obstructed current photo stops the camera search and cannot be overridden", async t => {
+  const { result, saved, entranceCalls, audits } = await match(t, world({ occlusion: true, panoramaDates: ["2025-01", "2025-02"],
     entranceAnswers: [entranceReply({ photoEntrance: "OCCLUDED", sameEntrance: false, obstruction: "vehicle" }), entranceReply()] }));
   assert.equal(result.kind, "exit");
-  assert.equal(entranceReport(await saved()).entranceVerified, false);
+  const row = await saved();
+  const report = entranceReport(row);
+  assert.equal(report.entranceVerified, false);
+  assert.deepEqual(row.safetyReasons, ["entrance_not_visually_confirmed"]);
+  // The second camera's visible door is never requested: no download, no assessment.
+  assert.equal(entranceCalls, 1);
+  assert.equal(audits.length, 0);
+  assert.deepEqual(report.examinedPanoramas.map((p: any) => p.panoId), ["pano-1"]);
 });
 
 test("a pinned occluded retry examines only its original camera", async t => {
