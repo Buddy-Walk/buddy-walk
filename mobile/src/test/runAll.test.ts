@@ -16,6 +16,7 @@ import './lastMetersPanoramaMatching.test.ts';
 import './lastMetersTurnDecision.test.ts';
 import './lastMetersGuidance.test.ts';
 import './lastMetersSafety.test.ts';
+import './gpsQuality.test.ts';
 import './lastMetersReplay.test.ts';
 import './lastMetersTestRow.test.ts';
 import './lastMetersReplayInput.test.ts';
