@@ -928,3 +928,60 @@ test('the existing location watch also feeds movement diagnostics, including err
   assert.equal(history!.unavailableEvents, 1);
   d.diagnostics.stop();
 });
+
+/** Motion activity calls, in order. A photo's permission check and watch finish after its promises settle. */
+function withMotionActivity(s: { context: vm.Context }, granted: boolean) {
+  const calls: string[] = [];
+  s.context.Location = {
+    requestMotionActivityPermissionsAsync: async () => { calls.push('ask'); return { granted }; },
+    getMotionActivityPermissionsAsync: async () => { calls.push('check'); return { granted }; },
+    watchMotionActivityAsync: async () => {
+      calls.push('watch');
+      return { remove: () => { calls.push('remove'); } };
+    },
+  };
+  return calls;
+}
+
+for (const [enabled, platform, expected] of [
+  [true, 'ios', ['ask']], [true, 'android', ['ask']], [true, 'web', []], [false, 'ios', []], [false, 'android', []],
+] as const) {
+  test(`with movement diagnostics ${enabled ? 'on' : 'off'}, opening the ${platform} screen ${expected.length ? 'asks for motion access once' : 'never asks for motion access'}`, async () => {
+    const s = screen({ output: '' });
+    const calls = withMotionActivity(s, true);
+    Object.assign(s.context, { LAST_METERS_MOVEMENT_SHADOW_ENABLED: enabled, Platform: { OS: platform } });
+    load(effectWith('Location.requestMotionActivityPermissionsAsync('), s.context)();
+    await nextTurn();
+    assert.deepEqual(calls, expected);
+  });
+}
+
+test('an error while asking for motion access is logged and not thrown', async () => {
+  const s = screen({ output: '' });
+  const warnings: unknown[][] = [];
+  Object.assign(s.context, {
+    LAST_METERS_MOVEMENT_SHADOW_ENABLED: true, Platform: { OS: 'ios' },
+    console: { error: () => {}, warn: (...args: unknown[]) => { warnings.push(args); } },
+    Location: { requestMotionActivityPermissionsAsync: async () => { throw new Error('unsupported'); } },
+  });
+  load(effectWith('Location.requestMotionActivityPermissionsAsync('), s.context)();
+  await nextTurn();
+  assert.equal(warnings.length, 1);
+});
+
+for (const platform of ['ios', 'android']) {
+  test(`a photo on ${platform} checks motion access without asking, and watches only until its diagnostics end`, async () => {
+    for (const granted of [true, false]) {
+      const s = diagnosticsCamera(async () => ({ base64: 'photo' }));
+      const calls = withMotionActivity(s, granted);
+      s.context.Platform = { OS: platform };
+      await s.takePhoto();
+      await nextTurn();
+      const diagnostics = s.context.capturedPhotoMovementShadowRef.current;
+      const { motion } = diagnostics.snapshot({ requestedAt: Date.now(), observedAt: Date.now() }).assessment;
+      assert.equal(motion!.availability, granted ? 'available' : 'permission_denied');
+      diagnostics.stop();
+      assert.deepEqual(calls, granted ? ['check', 'watch', 'remove'] : ['check']);
+    }
+  });
+}
