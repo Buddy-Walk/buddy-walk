@@ -84,6 +84,16 @@ function normalizeMatchText(value: string): string {
 }
 
 /**
+ * Whether two listings give the same address. Text Search adds the state, ZIP
+ * code and country that Nearby Search leaves out.
+ */
+export function sameAddress(a: string, b: string): boolean {
+  const [short, long] = [normalizeMatchText(a), normalizeMatchText(b)]
+    .sort((first, second) => first.length - second.length);
+  return short !== "" && `${long} `.startsWith(`${short} `);
+}
+
+/**
  * Candidates at a different street address from `address`. Google lists a
  * store and its counters or co-brands at one address ("Target", "Target
  * Grocery"), and those are one building rather than separate branches.
@@ -92,10 +102,7 @@ export function candidatesAtOtherAddresses(
   candidates: PlaceCandidateLog[],
   address: string
 ): PlaceCandidateLog[] {
-  const ownAddress = normalizeMatchText(address);
-  return candidates.filter(
-    (candidate) => ownAddress === "" || normalizeMatchText(candidate.address) !== ownAddress
-  );
+  return candidates.filter((candidate) => !sameAddress(candidate.address, address));
 }
 
 /** Optimal string alignment distance (Levenshtein plus adjacent swaps). */
