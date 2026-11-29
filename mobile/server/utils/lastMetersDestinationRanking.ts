@@ -16,6 +16,9 @@ export type DestinationNameMatch = "exact" | "strong" | "partial" | "weak";
 const NAME_ORDER: Record<DestinationNameMatch, number> = { exact: 0, strong: 1, partial: 2, weak: 3 };
 const ADDRESS_WORDS: Record<string, string> = {
   street: "st", avenue: "ave", road: "rd", boulevard: "blvd", drive: "dr",
+  north: "n", south: "s", east: "e", west: "w", saint: "st",
+  first: "1st", second: "2nd", third: "3rd", fourth: "4th", fifth: "5th", sixth: "6th",
+  seventh: "7th", eighth: "8th", ninth: "9th", tenth: "10th", eleventh: "11th", twelfth: "12th",
   lane: "ln", court: "ct", place: "pl", parkway: "pkwy", suite: "unit", ste: "unit", apartment: "unit", apt: "unit",
 };
 const CORPORATE_WORDS = new Set(["inc", "incorporated", "llc", "ltd", "limited", "corporation", "corp"]);
