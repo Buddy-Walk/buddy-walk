@@ -4,6 +4,7 @@ import {
   isNearbyPlaceCandidateRelevant,
   mergeNearbyPlaceCandidates,
   normalizeNearbyPlaceQuery,
+  sameAddress,
   selectNearbyPlaceCandidates,
   type NearbyPlaceCandidate,
   type NearbyPlaceSelection,
@@ -117,7 +118,7 @@ export function ambiguousLastMetersBranches(
   // Canonicalize here rather than changing the public same-address helper for all callers.
   const atOtherAddresses = candidatesAtOtherAddresses(candidates.map(row => ({ ...row, address: addressKey(row.address) })), addressKey(selected.placeAddress));
   const otherIds = new Set(atOtherAddresses.map(row => row.placeId));
-  return candidates.filter(candidate => {
+  const branches = candidates.filter(candidate => {
     const match = lastMetersNameMatch({ name: candidate.name, types: candidate.types }, parts.name);
     return otherIds.has(candidate.placeId) && !!candidate.placeId && candidate.placeId !== selected.placeId && candidate.relevant
       && candidate.businessStatus !== "CLOSED_PERMANENTLY" && (parts.name ? match.relevant && match.category === selectedGrade : true)
@@ -125,4 +126,7 @@ export function ambiguousLastMetersBranches(
       && candidate.distanceMeters <= LAST_METERS_DESTINATION_RADIUS_METERS
       && candidate.distanceMeters <= selected.distanceMeters + Math.max(20, accuracy);
   });
+  // Listings at one address are a single choice.
+  return branches.filter((branch, index) => !branches.slice(0, index)
+    .some(earlier => sameAddress(addressKey(earlier.address), addressKey(branch.address))));
 }
