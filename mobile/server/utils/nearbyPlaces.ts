@@ -157,6 +157,14 @@ function acronymMatch(normalizedQuery: string, normalizedName: string): boolean 
   );
 }
 
+/** Like `text.includes(part)`, but "Pier 1" isn't found in "Pier 17". */
+function includesWholeNumbers(text: string, part: string): boolean {
+  const markNumbers = (value: string) => value.replace(/\d+/g, "#$&#");
+  return markNumbers(text).includes(markNumbers(part));
+}
+
+const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
 export function isNearbyPlaceCandidateRelevant(
   candidate: NearbyPlaceCandidate,
   query: string
@@ -167,15 +175,21 @@ export function isNearbyPlaceCandidateRelevant(
   const normalizedName = normalizeMatchText(candidate.name || "");
   const normalizedAddress = normalizeMatchText(candidate.vicinity || "");
   if (
-    normalizedName.includes(normalizedQuery) ||
-    normalizedQuery.includes(normalizedName) && normalizedName.length >= 4
+    includesWholeNumbers(normalizedName, normalizedQuery) ||
+    includesWholeNumbers(normalizedQuery, normalizedName) && normalizedName.length >= 4
   ) {
     return true;
   }
 
-  const queryTokens = normalizedQuery.split(" ").filter((token) => token.length >= 2);
+  const queryWords = normalizedQuery.split(" ");
+  const queryTokens = queryWords.filter((token) => token.length >= 2);
   const nameTokens = new Set(normalizedName.split(" "));
-  if (queryTokens.length > 0 && queryTokens.every((token) => nameTokens.has(token))) {
+  // Terminal 4 is not Terminal 5, so one-digit numbers must match too. The name
+  // can use the word, because speech-to-text can write "five" as "5".
+  const digitsMatch = queryWords
+    .filter((word) => /^\d$/.test(word))
+    .every((digit) => nameTokens.has(digit) || nameTokens.has(DIGIT_WORDS[Number(digit)]));
+  if (digitsMatch && queryTokens.length > 0 && queryTokens.every((token) => nameTokens.has(token))) {
     return true;
   }
 
