@@ -63,8 +63,8 @@ const cases: [LastMetersVoiceEvent, string][] = [
   [{ type: 'safety_gate', reasons: ['future_reason'], backendOutput: 'Original response.' }, 'Original response.'],
   [{ type: 'safety_gate', reasons: ['turned_since_capture', 'moved_since_capture'], backendOutput: 'Original response.' },
     getSafetyGateVoicePrompt(['turned_since_capture', 'moved_since_capture'])!],
-  [{ type: 'safety_gate', warning: 'destination_branch_ambiguous', reasons: ['gps_uncertain'], backendOutput: 'Original response.' },
-    getSafetyGateVoicePrompt(['destination_branch_ambiguous'])!],
+  [{ type: 'safety_gate', warning: 'destination_branch_ambiguous', reasons: ['gps_uncertain'], backendOutput: 'Choose 10 A St or 20 B St.' },
+    'Choose 10 A St or 20 B St.'],
 ];
 
 for (const [event, expected] of cases) {
