@@ -45,7 +45,18 @@ If the same photo is used again, the history stays closed and doesn't claim to c
 If the latest fix was rejected, the result is always `movement_uncertain`.
 This includes a fix that reuses the last accepted timestamp with another position or accuracy.
 
-Motion activity isn't collected yet, so the result can't be `movement_not_detected`.
+## Motion activity
+
+On iOS and Android, each photo also keeps a summary of the phone's motion activity: moving, standing still, unknown or conflicting.
+
+- When diagnostics are on, the app asks for access when the screen opens. Taking a photo only checks access, so a prompt can't interrupt that photo's diagnostics.
+- If access is denied or motion activity isn't supported, GPS diagnostics continue. The result can't be `movement_not_detected`.
+- iOS reports when an activity started. Only confident movement that started at or after the photo supports GPS movement of at least 5 m. Android only reports when an event arrives, so it can't show when movement started.
+- No events don't mean the user stood still.
+
+This uses the current version of `expo-location`.
+`app.json` adds the iOS permission text and Android's activity recognition permission, so both need a new build.
+Every Android build includes the permission, but the app only asks for it when diagnostics are on.
 
 ## What is sent
 
@@ -59,7 +70,7 @@ Each event includes:
 - which movement checks would apply under the strict and mobile policies, and the reasons the app actually used
 - `captureId`, `requestId` and, in `response`, the Trial ID (`testLogId`)
 
-It never includes coordinates, the GPS history, the photo or the destination.
+It never includes coordinates, the GPS or motion history, the photo or the destination.
 
 ## Turn it on
 
