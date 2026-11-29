@@ -360,6 +360,18 @@ test("Last Meters does not discard an explicit unit number", () => {
   assert.deepEqual(ranked.map(candidate => candidate.place_id), ["unit2"]);
 });
 
+test("Last Meters matches spoken street words to Google's short forms", () => {
+  for (const [query, vicinity] of [
+    ["Macy's, 151 West 34th Street", "151 W 34th St, New York"],
+    ["Macy's, 767 Fifth Avenue", "767 5th Ave, New York"],
+    ["20 East Second Street", "20 E 2nd St, New York"],
+    ["Macy's, 40 Saint Marks Place", "40 St. Marks Pl, New York"],
+  ]) {
+    const ranked = rankLastMetersDestinationCandidates([hybridPlace("right", "Macy's", 30, vicinity)], hybridOrigin, query);
+    assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right"], query);
+  }
+});
+
 test("Last Meters keeps the 500 m filter local and rejects closed, invalid and missing-ID candidates", () => {
   const outside = hybridPlace("outside", "Target", 501);
   const candidates = [outside, hybridPlace("closed", "Target", 5, undefined, { business_status: "CLOSED_PERMANENTLY" }),
