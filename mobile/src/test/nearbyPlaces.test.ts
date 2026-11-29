@@ -254,6 +254,34 @@ test("isNearbyPlaceCandidateRelevant accepts an acronym of the place name", () =
   );
 });
 
+test("isNearbyPlaceCandidateRelevant compares whole numbers, including one-digit numbers", () => {
+  for (const [query, name] of [
+    ["Pier 1", "Pier 17"],
+    ["Pier 25", "Pier 2"],
+    ["25th Street Station", "125th Street Station"],
+    ["Terminal 4", "Terminal 5"],
+    ["Terminal 4 Gate 1", "Terminal 4 Gate 12"],
+    ["Terminal 4", "Grand Central Terminal"],
+    ["7 World Trade Center", "One World Trade Center"],
+    ["1", "One World Trade Center"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), false, `${query} is not ${name}`);
+  }
+  // A one-digit number in the request can be a word in the name.
+  for (const [query, name] of [
+    ["5 Guys", "Five Guys"],
+    ["1 World Trade Center", "One World Trade Center"],
+    ["Terminal 4 JFK", "JFK Airport Terminal 4"],
+    ["Pier 25", "Pier 25 Playground"],
+    ["Pier 25 Playground", "Pier 25"],
+    ["7-Eleven 34th Street", "7-Eleven"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), true, `${query} is ${name}`);
+  }
+  // A one-digit number still can't match a door number.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "Cafe", vicinity: "4 Main St" }, "Terminal 4"), false);
+});
+
 test("mergeNearbyPlaceCandidates records every search that returned a place", () => {
   const merged = mergeNearbyPlaceCandidates(
     [{ place_id: "a", name: "Target", searchSources: ["nearby"] }],
