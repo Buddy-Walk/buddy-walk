@@ -18,6 +18,9 @@ const ADDRESS_WORDS: Record<string, string> = {
   street: "st", avenue: "ave", road: "rd", boulevard: "blvd", drive: "dr",
   lane: "ln", court: "ct", place: "pl", parkway: "pkwy", suite: "unit", ste: "unit", apartment: "unit", apt: "unit",
 };
+const NUMBER_WORDS: Record<string, string> = {
+  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
+};
 const CORPORATE_WORDS = new Set(["inc", "incorporated", "llc", "ltd", "limited", "corporation", "corp"]);
 const ACRONYM_STOPWORDS = new Set(["of", "the", "and", "at", "for", "in", "on"]);
 
@@ -76,6 +79,12 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
         if (similar(span)) return { category: "partial", relevant: true };
       }
     }
+  }
+  // Speech-to-text can write "five" as "5", so 5 Guys can mean Five Guys. Every other word must be the
+  // same, and a number alone is not enough. This is never exact, so a name with the digit ranks first.
+  const digitName = nameWords.map(word => wantedWords.includes(NUMBER_WORDS[word]) ? NUMBER_WORDS[word] : word).join(" ");
+  if (/\p{L}/u.test(wanted) && contains(digitName, wanted)) {
+    return { category: digitName === wanted ? "strong" : "partial", relevant: true };
   }
   // Generic category requests such as "pharmacy" still use the existing type aliases.
   return { category: "weak", relevant: isNearbyPlaceCandidateRelevant({ name: "", types: candidate.types }, query) };
