@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test, { type TestContext } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import express from 'express';
 import { mountLastMeters } from '../../server/routes/lastMeters';
 import { MobileLastMetersService } from '../../server/services/mobileLastMeters';
@@ -93,6 +94,52 @@ test('an older or proxied backend falls back to JSON from the same POST', async 
     () => assert.fail('The JSON reply has no progress events')), body);
   assert.equal(fake.mock.callCount(), 1);
 });
+
+for (const [failure, fail] of [
+  ['a dropped connection', async () => { throw new TypeError('Network request failed'); }],
+  ['a gateway error', async () => new Response('<html></html>', { status: 503 })],
+] as const) {
+  test(`${failure} before a response is retried once after two seconds`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const fake = t.mock.fn(async () => fake.mock.callCount() === 0 ? fail() : Response.json({ output: 'Answer.' }));
+    const request = requestLastMetersProgress(fake, 'http://fixture', payload, undefined, 60_000, () => {});
+    await nextTurn();
+    t.mock.timers.tick(1_999);
+    assert.equal(fake.mock.callCount(), 1);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await request, { output: 'Answer.' });
+    assert.equal(fake.mock.callCount(), 2);
+  });
+}
+
+test('a second dropped connection is reported without another retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = t.mock.fn(async () => { throw new TypeError('Network request failed'); });
+  const request = requestLastMetersProgress(fake, 'http://fixture', payload, undefined, 60_000, () => {});
+  await nextTurn();
+  t.mock.timers.tick(2_000);
+  await assert.rejects(request, /Network request failed/);
+  assert.equal(fake.mock.callCount(), 2);
+});
+
+for (const cause of ['timeout', 'cancel'] as const) {
+  test(`a ${cause} while waiting to retry sends no second request`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const abort = new AbortController();
+    const fake = t.mock.fn(async () => { throw new TypeError('Network request failed'); });
+    const request = requestLastMetersProgress(fake, 'http://fixture', payload, abort.signal, 1_000, () => {});
+    await nextTurn();
+    if (cause === 'timeout') {
+      t.mock.timers.tick(1_000);
+      await assert.rejects(request, { code: 'ECONNABORTED' });
+    } else {
+      abort.abort();
+      await assert.rejects(request, /cancelled/);
+    }
+    t.mock.timers.tick(2_000);
+    assert.equal(fake.mock.callCount(), 1);
+  });
+}
 
 function chunks(...parts: Uint8Array[]) {
   return new Response(new ReadableStream<Uint8Array>({
