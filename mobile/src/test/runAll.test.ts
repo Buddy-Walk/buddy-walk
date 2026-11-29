@@ -18,6 +18,7 @@ import './lastMetersGuidance.test.ts';
 import './lastMetersSafety.test.ts';
 import './gpsQuality.test.ts';
 import './gpsSampleHistory.test.ts';
+import './motionActivityInterval.test.ts';
 import './lastMetersReplay.test.ts';
 import './lastMetersTestRow.test.ts';
 import './lastMetersReplayInput.test.ts';
