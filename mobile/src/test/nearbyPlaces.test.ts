@@ -323,6 +323,14 @@ test("Last Meters name grades distinguish exact, strong, subsidiary and irreleva
   assert.deepEqual(lastMetersNameMatch({ name: "CVS", types: ["pharmacy"] }, "pharmacy"), { category: "weak", relevant: true });
 });
 
+test("Last Meters never treats a different number in a name as a typo", () => {
+  for (const [query, name] of [["Pier 25", "Pier 26"], ["PS 234", "PS 284"], ["Terminal 4 Entrance", "Terminal 5 Entrance"]]) {
+    assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
+  }
+  // Spelling can still differ when the number is the same.
+  assert.deepEqual(lastMetersNameMatch({ name: "Pier 25 Playground" }, "Pier 25 Playgroud"), { category: "strong", relevant: true });
+});
+
 test("Last Meters exact business wins over nearer subsidiaries without merging their IDs", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("mobile", "Target Mobile", 15), hybridPlace("grocery", "Target Grocery", 18), hybridPlace("main", "Target", 25),
