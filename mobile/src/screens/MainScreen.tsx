@@ -2,6 +2,13 @@ import React, { useRef, useState, useEffect, useCallback } from "react";
 import { LastMetersSensors, validPoint } from "../utils/lastMetersSafety";
 import { mobileResponseSensorReasons } from "../utils/mobileLastMetersGuidance";
 import {
+  createLastMetersMovementShadow,
+  LAST_METERS_MOVEMENT_SHADOW_ENABLED,
+  movementShadowTelemetry,
+  toGpsMeasurement,
+  type LastMetersMovementShadow,
+} from "../utils/lastMetersMovementShadow";
+import {
   View,
   ScrollView,
   StyleSheet,
@@ -212,6 +219,9 @@ export default function MainScreen({ navigation }: Props) {
   const lastMetersAbortRef = useRef<AbortController | null>(null);
   const [lastMetersLoading, setLastMetersLoading] = useState(false);
   const capturedPhotoLocationRef = useRef<Location.LocationObject | null>(null);
+  /** Movement diagnostics for the newest photo attempt and for the saved photo. Off by default. */
+  const movementShadowRef = useRef<LastMetersMovementShadow | null>(null);
+  const capturedPhotoMovementShadowRef = useRef<LastMetersMovementShadow | null>(null);
   const headingTimestampRef = useRef<number>(0);
   const headingReferenceRef = useRef<"true" | "magnetic" | "unknown">("unknown");
   const capturedSensorMetadataRef = useRef<Pick<LastMetersSensors, "photoCapturedAt" | "positionTimestamp" | "headingTimestamp" | "headingReference"> | null>(null);
@@ -364,7 +374,9 @@ export default function MainScreen({ navigation }: Props) {
           },
           (loc) => {
             locationRef.current = loc;
+            movementShadowRef.current?.observeGps(toGpsMeasurement(loc));
           },
+          () => movementShadowRef.current?.markGpsUnavailable(),
         );
         if (Platform.OS !== "web") {
           try {
@@ -452,6 +464,7 @@ export default function MainScreen({ navigation }: Props) {
     return () => {
       lastMetersAbortRef.current?.abort();
       lastMetersAbortRef.current = null;
+      movementShadowRef.current?.stop("unmount");
       webAudioSessionRef.current?.abort();
       webAudioSessionRef.current = null;
       webSpeechSessionRef.current?.abort();
@@ -663,12 +676,33 @@ export default function MainScreen({ navigation }: Props) {
     return null;
   }
 
+  /** Starts opt-in movement diagnostics for a new photo. They never change guidance. */
+  function startMovementShadow(captureAt: number, location: Location.LocationObject | null) {
+    movementShadowRef.current?.stop("retake");
+    movementShadowRef.current = LAST_METERS_MOVEMENT_SHADOW_ENABLED
+      ? createLastMetersMovementShadow({
+        captureId: createRequestId(),
+        captureAt,
+        capture: location ? toGpsMeasurement(location) : undefined,
+        platform: Platform.OS === "ios" || Platform.OS === "android" || Platform.OS === "web"
+          ? Platform.OS : "unknown",
+      })
+      : null;
+    return movementShadowRef.current;
+  }
+
+  // Diagnostics end with their photo, however it is removed.
+  useEffect(() => {
+    if (!capturedImage) movementShadowRef.current?.stop("photo_removed");
+  }, [capturedImage]);
+
   async function takePhoto() {
     const camera = cameraRef.current;
     if (!camera || takingPhotoRef.current || videoRecordStartedRef.current) return;
     // Reserve the camera before awaiting readiness. React may not have disabled the button yet.
     takingPhotoRef.current = true;
     setTakingPhoto(true);
+    let movementShadow: LastMetersMovementShadow | null = null;
     try {
       const ready = await waitForCameraReady();
       if (cameraRef.current !== camera) return;
@@ -682,6 +716,7 @@ export default function MainScreen({ navigation }: Props) {
       capturedPhotoHeadingAccuracyRef.current = null;
       capturedPhotoLocationRef.current = null;
       capturedSensorMetadataRef.current = null;
+      capturedPhotoMovementShadowRef.current = null;
 
       // capture the correct compass heading for the photo
       const headingAtCapture = headingRef.current;
@@ -693,6 +728,7 @@ export default function MainScreen({ navigation }: Props) {
         photoCapturedAt: Date.now(), positionTimestamp: locationAtCapture?.timestamp ?? 0,
         headingTimestamp: headingTimestampRef.current, headingReference: headingReferenceRef.current,
       };
+      movementShadow = startMovementShadow(sensorMetadataAtCapture.photoCapturedAt, locationAtCapture);
 
       const photo = await camera.takePictureAsync({
         base64: true,
@@ -710,6 +746,7 @@ export default function MainScreen({ navigation }: Props) {
         capturedPhotoHeadingAccuracyRef.current = headingAccuracyAtCapture;
         capturedPhotoLocationRef.current = locationAtCapture;
         capturedSensorMetadataRef.current = sensorMetadataAtCapture;
+        capturedPhotoMovementShadowRef.current = movementShadow;
         // disabled for testing
         // setUserInput("Describe the image");
         speak(LAST_METERS_STATUS.capture_success);
@@ -732,6 +769,7 @@ export default function MainScreen({ navigation }: Props) {
         speak(LAST_METERS_STATUS.capture_failed);
       }
     } finally {
+      if (capturedPhotoMovementShadowRef.current !== movementShadow) movementShadow?.stop("capture_failed");
       takingPhotoRef.current = false;
       setTakingPhoto(false);
     }
@@ -967,6 +1005,8 @@ export default function MainScreen({ navigation }: Props) {
       if (state === "background" || state === "inactive") {
         rotateConversationId();
       }
+      // System prompts and calls make the app inactive without closing it.
+      if (state === "background") movementShadowRef.current?.stop("background");
     });
     return () => sub.remove();
   }, []);
@@ -1388,6 +1428,7 @@ export default function MainScreen({ navigation }: Props) {
     const controller = lastMetersAbortRef.current;
     if (!controller) return false;
     lastMetersAbortRef.current = null;
+    movementShadowRef.current?.stop("cancelled");
     controller.abort();
     setLastMetersLoading(false);
     setLoading(false);
@@ -1526,6 +1567,7 @@ export default function MainScreen({ navigation }: Props) {
     };
     setLoading(true);
     setLastMetersLoading(true);
+    const movementShadow = capturedPhotoMovementShadowRef.current;
 
     try {
       const loc = capturedPhotoLocationRef.current;
@@ -1554,6 +1596,36 @@ export default function MainScreen({ navigation }: Props) {
       const captureHeading = capturedPhotoHeadingRef.current ?? undefined;
       const sensors = makeSensors();
       const requestedAt = Date.now();
+      const movementRequestId = movementShadow ? createRequestId() : "";
+      /** Opt-in diagnostics. An error here must never affect the answer. */
+      const recordMovement = (
+        phase: "submission" | "response",
+        observedAt: number,
+        observedSensors: LastMetersSensors | undefined,
+        response?: Awaited<ReturnType<typeof sendLastMetersRequest>>,
+        finalReasons?: string[],
+      ) => {
+        if (!movementShadow) return;
+        try {
+          const latest = locationRef.current;
+          const snapshot = movementShadow.snapshot({
+            latest: latest ? toGpsMeasurement(latest) : undefined,
+            sensors: observedSensors, captureHeading, requestedAt, observedAt,
+          });
+          void track(Events.LastMetersMovementShadow, movementShadowTelemetry({
+            ...snapshot,
+            captureId: movementShadow.captureId, requestId: movementRequestId, phase,
+            testLogId: response?.testLogId, serverReasons: response?.safetyReasons,
+            serverWarning: response?.warning, finalReasons,
+            preciseTurnCheckApplied: response
+              ? response.guidanceKind !== "withheld" && Number.isFinite(response.targetHeading)
+              : undefined,
+          }));
+        } catch (e) {
+          console.warn("Movement diagnostics failed:", e);
+        }
+      };
+      recordMovement("submission", requestedAt, sensors);
       if (!loc || !validPoint(position)) {
         presentResponse({ type: "recapture_required" });
         return;
@@ -1576,7 +1648,12 @@ export default function MainScreen({ navigation }: Props) {
       );
 
       if (!isCurrent()) return;
-      if (mobileResponseSensorReasons(data, makeSensors(), position, captureHeading, loc.coords.accuracy ?? undefined, requestedAt).length) {
+      const respondedAt = Date.now();
+      const responseSensors = makeSensors();
+      const responseReasons = mobileResponseSensorReasons(data, responseSensors, position, captureHeading,
+        loc.coords.accuracy ?? undefined, requestedAt, respondedAt);
+      recordMovement("response", respondedAt, responseSensors, data, responseReasons);
+      if (responseReasons.length) {
         presentResponse({ type: "recapture_required" });
         return;
       }
@@ -1604,6 +1681,7 @@ export default function MainScreen({ navigation }: Props) {
       presentResponse(isTimeout ? { type: "timeout" } : { type: "error", message: e instanceof Error ? e.message : undefined });
     } finally {
       stopProgress();
+      movementShadow?.stop("completed");
       if (lastMetersAbortRef.current === controller) {
         lastMetersAbortRef.current = null;
         setLoading(false);

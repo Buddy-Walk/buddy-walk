@@ -9,6 +9,7 @@ import { getSafetyGateVoicePrompt } from '../utils/safetyGateVoicePrompt';
 import { parseLastMetersInput } from '../utils/lastMetersInput';
 import { RECAPTURE_MESSAGE, validPoint } from '../utils/lastMetersSafety';
 import { mobileResponseSensorReasons } from '../utils/mobileLastMetersGuidance';
+import { createLastMetersMovementShadow, movementShadowTelemetry, toGpsMeasurement } from '../utils/lastMetersMovementShadow';
 import type { LastMetersModule, LastMetersProgressEvent } from '../utils/lastMetersProgress';
 import { LAST_METERS_VOICE_PROMPTS, LAST_METERS_STATUS, getLastMetersVoicePriority, getLastMetersVoiceText } from '../utils/lastMetersVoicePrompts';
 
@@ -51,6 +52,16 @@ const effect = main.body!.statements.flatMap(statement => {
 })[0];
 assert.ok(effect, 'find the real aiResponse effect');
 
+/** The screen effect whose code contains this text. */
+function effectWith(text: string): ts.Node {
+  for (const statement of main.body!.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    const { expression, arguments: [body] } = statement.expression;
+    if (expression.getText(source) === 'useEffect' && body.getText(source).includes(text)) return body;
+  }
+  throw new Error('Missing screen effect: ' + text);
+}
+
 function load(node: ts.Node, context: vm.Context): (...args: any[]) => any {
   const js = ts.transpileModule(`(${node.getText(source)});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None },
@@ -75,6 +86,7 @@ function screen(reply: Reply) {
   const blurListeners = new Set<() => void>();
   let stopCount = 0;
   let speaking = false;
+  let requestNumber = 0;
   const context = vm.createContext({
     navigation: {
       isFocused: () => focused,
@@ -87,6 +99,9 @@ function screen(reply: Reply) {
     AbortController, Error, console: { error: () => {} },
     getLastMetersVoicePriority, getLastMetersVoiceText, LAST_METERS_STATUS,
     parseLastMetersInput, validPoint, mobileResponseSensorReasons,
+    createLastMetersMovementShadow, movementShadowTelemetry, toGpsMeasurement,
+    LAST_METERS_MOVEMENT_SHADOW_ENABLED: false, createRequestId: () => `request-${++requestNumber}`,
+    movementShadowRef: { current: null }, capturedPhotoMovementShadowRef: { current: null },
     aiResponse: '', userInput: 'Target', loading: false,
     lastMetersVoiceResponseRef: { current: null },
     lastAutoSpokenRef: { current: '' }, voicePreambleRef: { current: '' },
@@ -267,6 +282,7 @@ function mockCamera(s: ReturnType<typeof screen>, takePictureAsync: () => Promis
     notifySuccess: () => {}, PHOTO_CAPTURED_VIBRATION: [],
     Vibration: { vibrate: () => {} },
     photoToDataUrl: load(named('photoToDataUrl'), s.context),
+    startMovementShadow: load(named('startMovementShadow'), s.context),
   });
   return load(named('takePhoto'), s.context);
 }
@@ -664,4 +680,251 @@ test('progress callbacks and results check focus even before the blur notificati
   assert.deepEqual(s.events, []);
   assert.equal(s.context.aiResponse, '');
   assert.equal(s.blurListeners.size, 0);
+});
+
+/** Movement diagnostics for the saved photo, with a clock and location that the test controls. */
+function withMovementDiagnostics(s: ReturnType<typeof screen>, accuracy = 5) {
+  let now = Date.now();
+  const capturedAt = now - 1000;
+  const events: Array<Record<string, unknown>> = [];
+  const position = (meters: number) => ({ timestamp: now,
+    coords: { latitude: 40.7 + meters / 111_195, longitude: -74, accuracy, speed: null } });
+  const photo = { ...position(0), timestamp: capturedAt };
+  s.context.Date = { now: () => now };
+  s.context.Events.LastMetersMovementShadow = 'last_meters_movement_shadow';
+  s.context.track = async (name: string, props: Record<string, unknown>) => {
+    if (name === 'last_meters_movement_shadow') events.push(props);
+  };
+  s.context.capturedSensorMetadataRef.current = { photoCapturedAt: capturedAt, positionTimestamp: capturedAt,
+    headingTimestamp: capturedAt, headingReference: 'true' };
+  s.context.capturedPhotoLocationRef.current = photo;
+  s.context.locationRef.current = position(0);
+  const diagnostics = createLastMetersMovementShadow({ captureId: 'photo', captureAt: capturedAt,
+    capture: toGpsMeasurement(photo), platform: 'web', now: () => now });
+  s.context.movementShadowRef.current = diagnostics;
+  s.context.capturedPhotoMovementShadowRef.current = diagnostics;
+  return {
+    diagnostics, events,
+    /** Five seconds later, the phone reports a fix this far from the photo. */
+    move(meters: number) {
+      now += 5000;
+      s.context.locationRef.current = position(meters);
+      s.context.headingTimestampRef.current = now;
+      diagnostics.observeGps(toGpsMeasurement(s.context.locationRef.current), now);
+    },
+  };
+}
+
+const stopReason = (diagnostics: ReturnType<typeof createLastMetersMovementShadow>) =>
+  diagnostics.snapshot({ requestedAt: Date.now(), observedAt: Date.now() }).assessment.motion?.stopReason;
+
+function diagnosticsCamera(takePictureAsync: () => Promise<{ base64: string }>) {
+  const s = screen({ output: '' });
+  Object.assign(s.context, { LAST_METERS_MOVEMENT_SHADOW_ENABLED: true, Platform: { OS: 'web' } });
+  return { ...s, takePhoto: mockCamera(s, takePictureAsync) };
+}
+
+test('movement diagnostics are off by default, and nothing is recorded', async () => {
+  const s = screen({ output: 'Turn right.', targetHeading: 180, currentHeading: 90 });
+  const tracked: string[] = [];
+  s.context.Events = { ...s.context.Events, PhotoCaptured: 'photo_captured', LastMetersMovementShadow: 'last_meters_movement_shadow' };
+  s.context.track = async (name: string) => { tracked.push(name); };
+  await mockCamera(s, async () => ({ base64: 'photo' }))();
+  assert.equal(s.context.movementShadowRef.current, null);
+  assert.equal(s.context.capturedPhotoMovementShadowRef.current, null);
+  await s.handle(); s.flush();
+  assert.deepEqual(tracked, ['photo_captured', 'answer_received']);
+  assert.deepEqual(s.spoken, ['Turn right.']);
+});
+
+test('movement diagnostics leave the request and the spoken answer unchanged', async () => {
+  const answer = { output: 'Turn right.', targetHeading: 180, currentHeading: 90, testLogId: 'trial-1' };
+  const s = screen(answer);
+  const d = withMovementDiagnostics(s, 10);
+  let request: Record<string, unknown> = {};
+  s.context.sendLastMetersRequest = async (data: Record<string, unknown>) => {
+    request = data;
+    d.move(8);
+    return answer;
+  };
+  await s.handle(); s.flush();
+  assert.deepEqual(Object.keys(request).sort(), ['compassAccuracyLevel', 'destination', 'gpsAccuracyMeters', 'heading', 'image', 'lat', 'lng', 'sensors']);
+  assert.deepEqual(s.spoken, ['Turn right.']);
+  const [submission, response] = d.events;
+  assert.equal(d.events.length, 2);
+  assert.deepEqual([submission.phase, response.phase], ['submission', 'response']);
+  assert.equal(submission.requestId, response.requestId);
+  assert.equal(response.testLogId, 'trial-1');
+  assert.equal(response.movementState, 'movement_uncertain');
+  assert.deepEqual([response.strictMoved, response.mobileMoved], [true, false]);
+  assert.equal(response.finalClientReasons, '');
+  assert.equal(stopReason(d.diagnostics), 'completed');
+});
+
+test('movement while waiting is recorded, and the Safety Gate still withholds the turn', async () => {
+  const s = screen({ output: 'Unused.' });
+  const d = withMovementDiagnostics(s, 2);
+  s.context.sendLastMetersRequest = async () => {
+    d.move(20);
+    return { output: 'Unsafe turn.', targetHeading: 180, currentHeading: 90 };
+  };
+  await s.handle(); s.flush();
+  assert.deepEqual(s.spoken, [RECAPTURE_MESSAGE]);
+  const [submission, response] = d.events;
+  assert.equal(submission.movementState, 'movement_uncertain');
+  assert.equal(response.movementState, 'movement_detected');
+  assert.equal(response.finalClientReasons, 'moved_since_capture');
+  assert.equal(response.preciseTurnCheckApplied, true);
+});
+
+test('a withheld answer records the server reasons and adds no turn check', async () => {
+  const s = screen({ output: 'Backend details.', warning: 'turn_withheld', guidanceKind: 'withheld', safetyReasons: ['gps_uncertain'] });
+  const d = withMovementDiagnostics(s);
+  d.move(20);
+  await s.handle(); s.flush();
+  const response = d.events[1];
+  assert.equal(response.serverReasons, 'gps_uncertain');
+  assert.equal(response.serverWarning, 'turn_withheld');
+  assert.equal(response.preciseTurnCheckApplied, false);
+  assert.deepEqual(s.spoken, [getSafetyGateVoicePrompt(['gps_uncertain'])]);
+});
+
+test('an error in movement diagnostics cannot change the answer', async () => {
+  const s = screen({ output: 'Turn right.', targetHeading: 180, currentHeading: 90 });
+  const warnings: unknown[][] = [];
+  s.context.console = { error: () => {}, warn: (...args: unknown[]) => { warnings.push(args); } };
+  s.context.capturedPhotoMovementShadowRef.current = {
+    captureId: 'broken', snapshot() { throw new Error('fixture'); }, stop() {},
+  };
+  await s.handle(); s.flush();
+  assert.deepEqual(s.spoken, ['Turn right.']);
+  assert.equal(warnings.length, 2);
+});
+
+test('a cancelled request records no response, and its late answer leaves the next photo alone', async () => {
+  const s = screen({ output: 'Unused.' });
+  const first = withMovementDiagnostics(s);
+  let answerFirst!: (reply: Reply) => void;
+  s.context.sendLastMetersRequest = () => new Promise<Reply>(resolve => { answerFirst = resolve; });
+  const pending = s.handle();
+  await s.handle(); // A second tap cancels the request.
+  assert.equal(stopReason(first.diagnostics), 'cancelled');
+
+  s.prepare();
+  const next = withMovementDiagnostics(s);
+  answerFirst({ output: 'Late turn.', targetHeading: 180, currentHeading: 90 });
+  await pending; s.flush();
+  assert.deepEqual(first.events.map(event => event.phase), ['submission']);
+  assert.equal(stopReason(next.diagnostics), undefined);
+  assert.deepEqual(s.spoken, []);
+  next.diagnostics.stop();
+});
+
+test('a new photo ends the previous diagnostics and uses its own time and position', async () => {
+  const s = diagnosticsCamera(async () => ({ base64: 'photo' }));
+  await s.takePhoto();
+  const first = s.context.capturedPhotoMovementShadowRef.current;
+  assert.equal(s.context.movementShadowRef.current, first);
+  assert.equal(stopReason(first), undefined);
+  await s.takePhoto();
+  const second = s.context.capturedPhotoMovementShadowRef.current;
+  assert.notEqual(second, first);
+  assert.equal(stopReason(first), 'retake');
+  assert.equal(stopReason(second), undefined);
+  const { motion } = second.snapshot({ requestedAt: Date.now(), observedAt: Date.now() }).assessment;
+  assert.equal(motion!.captureAt, s.context.capturedSensorMetadataRef.current.photoCapturedAt);
+  second.stop();
+});
+
+for (const [label, takePictureAsync] of [
+  ['returns no image', async () => ({ base64: '' })],
+  ['throws', async () => { throw new Error('fixture'); }],
+] as Array<[string, () => Promise<{ base64: string }>]>) {
+  test(`a photo that ${label} stops its diagnostics and keeps none for a request`, async () => {
+    const s = diagnosticsCamera(takePictureAsync);
+    await s.takePhoto();
+    assert.equal(stopReason(s.context.movementShadowRef.current), 'capture_failed');
+    assert.equal(s.context.capturedPhotoMovementShadowRef.current, null);
+  });
+}
+
+test('a photo tap that finds the camera not ready keeps the saved photo diagnostics running', async () => {
+  const s = diagnosticsCamera(async () => ({ base64: 'photo' }));
+  await s.takePhoto();
+  const saved = s.context.capturedPhotoMovementShadowRef.current;
+  s.context.waitForCameraReady = async () => false;
+  await s.takePhoto();
+  assert.equal(s.context.capturedPhotoMovementShadowRef.current, saved);
+  assert.equal(stopReason(saved), undefined);
+  saved.stop();
+});
+
+test('removing the photo ends its diagnostics', () => {
+  const s = screen({ output: '' });
+  const d = withMovementDiagnostics(s);
+  const photoChanged = load(effectWith('"photo_removed"'), s.context);
+  photoChanged();
+  assert.equal(stopReason(d.diagnostics), undefined);
+  s.context.capturedImage = null;
+  photoChanged();
+  assert.equal(stopReason(d.diagnostics), 'photo_removed');
+});
+
+test('closing the screen ends movement diagnostics', () => {
+  const s = screen({ output: '' });
+  const d = withMovementDiagnostics(s);
+  Object.assign(s.context, { webAudioSessionRef: { current: null }, webSpeechSessionRef: { current: null } });
+  const close = load(effectWith('"unmount"'), s.context)();
+  assert.equal(stopReason(d.diagnostics), undefined);
+  close();
+  assert.equal(stopReason(d.diagnostics), 'unmount');
+});
+
+test('a system prompt does not end movement diagnostics, but leaving the app does', () => {
+  const s = screen({ output: '' });
+  const d = withMovementDiagnostics(s);
+  let changed!: (state: string) => void;
+  s.context.rotateConversationId = () => {};
+  s.context.AppState = { addEventListener: (_event: string, listener: typeof changed) => {
+    changed = listener;
+    return { remove() {} };
+  } };
+  load(effectWith('AppState.addEventListener('), s.context)();
+  changed('inactive');
+  changed('active');
+  assert.equal(stopReason(d.diagnostics), undefined);
+  changed('background');
+  assert.equal(stopReason(d.diagnostics), 'background');
+});
+
+test('the existing location watch also feeds movement diagnostics, including errors', async () => {
+  const s = screen({ output: '' });
+  const d = withMovementDiagnostics(s);
+  let located!: (location: unknown) => void;
+  let failed!: () => void;
+  let watches = 0;
+  s.context.Platform = { OS: 'web' };
+  s.context.Location = {
+    Accuracy: {},
+    requestForegroundPermissionsAsync: async () => ({ status: 'granted' }),
+    getCurrentPositionAsync: async () => s.context.locationRef.current,
+    watchPositionAsync: async (_options: unknown, onLocation: typeof located, onError: typeof failed) => {
+      watches++;
+      located = onLocation;
+      failed = onError;
+      return { remove() {} };
+    },
+  };
+  load(effectWith('Location.watchPositionAsync('), s.context)();
+  await nextTurn();
+  const fix = { coords: { latitude: 40.7, longitude: -74, accuracy: 5, speed: 1.2 }, timestamp: Date.now() };
+  located(fix);
+  failed();
+  assert.equal(watches, 1);
+  assert.equal(s.context.locationRef.current, fix);
+  const { history } = d.diagnostics.snapshot({ requestedAt: Date.now(), observedAt: Date.now() }).assessment;
+  assert.equal(history!.samples, 1);
+  assert.equal(history!.reportedSpeed.latest, 1.2);
+  assert.equal(history!.unavailableEvents, 1);
+  d.diagnostics.stop();
 });
