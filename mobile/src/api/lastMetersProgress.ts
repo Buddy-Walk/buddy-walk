@@ -46,7 +46,24 @@ async function readProgress(
   }
 }
 
-/** Request and consume one response. A JSON fallback comes from the same POST. */
+/** These match the JSON request's retry rules in retry.ts. */
+const RETRY_DELAY_MS = 2_000;
+const isRetryable = (status: number) => status === 408 || status === 429 || (status >= 502 && status <= 504);
+
+function waitToRetry(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, RETRY_DELAY_MS);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new Error('Last Meters request was cancelled.'));
+    }, { once: true });
+  });
+}
+
+/**
+ * Request and consume one response. A JSON fallback comes from the same POST.
+ * A failed connection or gateway error is retried once, but never after the stream starts.
+ */
 export async function requestLastMetersProgress(
   fetcher: FetchProgress,
   url: string,
@@ -63,17 +80,25 @@ export async function requestLastMetersProgress(
     timedOut = true;
     controller.abort();
   }, timeoutMs);
+  const send = () => fetcher(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: LAST_METERS_PROGRESS_CONTENT_TYPE + ', application/json',
+    },
+    signal: controller.signal,
+    body: JSON.stringify(data),
+  });
   try {
     if (signal?.aborted) throw new Error('Last Meters request was cancelled.');
-    const response = await fetcher(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: LAST_METERS_PROGRESS_CONTENT_TYPE + ', application/json',
-      },
-      signal: controller.signal,
-      body: JSON.stringify(data),
+    let response = await send().catch(error => {
+      if (controller.signal.aborted) throw error;
+      return undefined;
     });
+    if (!response || isRetryable(response.status)) {
+      await waitToRetry(controller.signal);
+      response = await send();
+    }
     const contentType = response.headers.get('content-type')?.split(';')[0].trim();
     if (contentType === LAST_METERS_PROGRESS_CONTENT_TYPE && response.body) {
       return await readProgress(response.body, controller.signal, onProgress);
