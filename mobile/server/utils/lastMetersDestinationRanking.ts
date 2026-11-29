@@ -26,17 +26,18 @@ function normalize(value: string): string {
     .replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 function addressKey(value: string): string {
-  return normalize(value.replace(/#/g, " unit ")).split(" ").map(word => ADDRESS_WORDS[word] ?? word).join(" ");
+  // Queens door numbers are written 38-01 or 3801.
+  return normalize(value.replace(/#/g, " unit ").replace(/(\d)-(?=\d)/g, "$1")).split(" ").map(word => ADDRESS_WORDS[word] ?? word).join(" ");
 }
 export function splitLastMetersDestinationQuery(query: string): { name: string; address: string } {
   const text = normalizeNearbyPlaceQuery(query);
   // Bare street addresses remain usable; numbers in business names alone are not addresses.
-  if (/^\d+[a-z-]*\s+.*\b(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|place|pl|parkway|pkwy)\b/i.test(text)) {
+  if (/^\d+(?:-\d+)?[a-z-]*\s+.*\b(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|place|pl|parkway|pkwy)\b/i.test(text)) {
     return { name: "", address: text };
   }
   const comma = text.indexOf(",");
   if (comma >= 0) return { name: text.slice(0, comma).trim(), address: text.slice(comma + 1).trim() };
-  const address = text.match(/^(.+?)\s+(?:at\s+)?(\d+[a-z-]*\s+.+)$/i);
+  const address = text.match(/^(.+?)\s+(?:at\s+)?(\d+(?:-\d+)?[a-z-]*\s+.+)$/i);
   return address ? { name: address[1].trim(), address: address[2].trim() } : { name: text, address: "" };
 }
 
