@@ -676,6 +676,14 @@ export default function MainScreen({ navigation }: Props) {
     return null;
   }
 
+  // Ask when the screen opens. A prompt during a photo would interrupt its diagnostics.
+  useEffect(() => {
+    if (!LAST_METERS_MOVEMENT_SHADOW_ENABLED || Platform.OS === "web") return;
+    Location.requestMotionActivityPermissionsAsync().catch((e) => {
+      console.warn("Motion activity unavailable:", e);
+    });
+  }, []);
+
   /** Starts opt-in movement diagnostics for a new photo. They never change guidance. */
   function startMovementShadow(captureAt: number, location: Location.LocationObject | null) {
     movementShadowRef.current?.stop("retake");
@@ -686,6 +694,10 @@ export default function MainScreen({ navigation }: Props) {
         capture: location ? toGpsMeasurement(location) : undefined,
         platform: Platform.OS === "ios" || Platform.OS === "android" || Platform.OS === "web"
           ? Platform.OS : "unknown",
+        adapter: Platform.OS === "ios" || Platform.OS === "android" ? {
+          hasPermission: async () => (await Location.getMotionActivityPermissionsAsync()).granted,
+          watch: (onEvent, onError) => Location.watchMotionActivityAsync(onEvent, onError),
+        } : undefined,
       })
       : null;
     return movementShadowRef.current;
