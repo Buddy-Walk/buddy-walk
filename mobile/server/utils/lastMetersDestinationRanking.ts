@@ -21,8 +21,9 @@ const ADDRESS_WORDS: Record<string, string> = {
 const CORPORATE_WORDS = new Set(["inc", "incorporated", "llc", "ltd", "limited", "corporation", "corp"]);
 const ACRONYM_STOPWORDS = new Set(["of", "the", "and", "at", "for", "in", "on"]);
 
+/** Drops "and" as well as "&", so Barnes and Noble matches Barnes & Noble. */
 function normalize(value: string): string {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\band\b/g, " ")
     .replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 function addressKey(value: string): string {
