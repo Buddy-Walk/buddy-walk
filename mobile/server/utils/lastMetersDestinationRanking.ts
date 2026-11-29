@@ -52,11 +52,15 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
   const wantedCore = core(wantedWords), nameCore = core(nameWords);
   const compact = wantedCore.join(""), compactName = nameCore.join("");
   const allowedEdits = compact.length >= 10 ? 2 : 1;
+  // Only the spelling may differ. A different number is a different place: Pier 25 is not Pier 26.
+  const numbers = (text: string) => text.replace(/\P{N}/gu, "");
+  const similar = (text: string) => Math.abs(text.length - compact.length) <= allowedEdits
+    && numbers(text) === numbers(compact) && editDistance(compact, text) <= allowedEdits;
   const acronym = (words: string[]) => words.filter(word => !ACRONYM_STOPWORDS.has(word)).map(word => word[0]).join("");
   if (name && (compact === compactName
     || [...wantedCore].sort().join(" ") === [...nameCore].sort().join(" ")
     || (/^[a-z]{2,6}$/.test(wanted) && nameWords.length > 1 && (acronym(nameWords) === wanted || nameWords.map(word => word[0]).join("") === wanted))
-    || (compact.length >= 5 && compactName.length >= 4 && Math.abs(compact.length - compactName.length) <= allowedEdits && editDistance(compact, compactName) <= allowedEdits))) {
+    || (compact.length >= 5 && compactName.length >= 4 && similar(compactName)))) {
     return { category: "strong", relevant: true };
   }
   const contains = (a: string, b: string) => !!b && ` ${a} `.includes(` ${b} `);
@@ -69,9 +73,7 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
       for (let end = start; end < nameWords.length; end++) {
         span += nameWords[end];
         if (span.length > compact.length + allowedEdits) break;
-        if (Math.abs(span.length - compact.length) <= allowedEdits && editDistance(compact, span) <= allowedEdits) {
-          return { category: "partial", relevant: true };
-        }
+        if (similar(span)) return { category: "partial", relevant: true };
       }
     }
   }
