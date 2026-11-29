@@ -67,12 +67,12 @@ Only a request-scoped `{ type: "module_started", module }` event can select thes
 
 ### Safety Gate selection
 
-`getSafetyGateVoicePrompt` owns all Safety Gate wording and reason ordering. It considers recognized reasons and the warning, removes duplicates, and first looks for `destination_branch_ambiguous`, `current_gps_unavailable`, then `gps_uncertain`. Several other recognized reasons together select one recovery line. Unknown codes alone preserve the backend output. The original response stays visible when a speech override is selected.
+`getSafetyGateVoicePrompt` owns all Safety Gate wording and reason ordering. If `destination_branch_ambiguous` is present, the app speaks the backend's question, which lists the addresses to choose from. Otherwise it considers recognized reasons and the warning, removes duplicates, and first looks for `current_gps_unavailable`, then `gps_uncertain`. Several other recognized reasons together select one recovery line. Unknown codes alone preserve the backend output. The original response stays visible when a speech override is selected.
 
 | Reason | Existing spoken recovery |
 | --- | --- |
 | `bearing_uncertainty_too_large` | I cannot reliably determine the direction to the destination. Stay in a safe place and wait for a more accurate location reading before trying again. |
-| `destination_branch_ambiguous` | I found more than one possible destination. Please enter a more specific store name or street address. |
+| `destination_branch_ambiguous` | The backend's question, with the addresses to choose from. |
 | `capture_metadata_missing` | I could not link this photo to its location and direction readings. Stay in a safe place and take a new photo. |
 | `moved_since_capture` | Your reported position changed after the photo. Stay in a safe place and take a new photo before following a turn. |
 | `turned_since_capture` | Your phone's direction changed after the photo. Stay in a safe place, hold the phone steady, and take a new photo. |
