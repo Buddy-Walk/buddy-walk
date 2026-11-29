@@ -227,6 +227,19 @@ test("isNearbyPlaceCandidateRelevant tolerates spacing and small misspellings", 
   assert.equal(isNearbyPlaceCandidateRelevant({ name: "UPS", types: ["store"] }, "CVS"), false);
 });
 
+test("isNearbyPlaceCandidateRelevant never treats a different number as a misspelling", () => {
+  for (const [query, name] of [
+    ["Pier 25", "Pier 26"],
+    ["25 St Staton", "125 St Station"],
+    ["Pier 1 Gate 12", "Pier 11 Gate 2"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), false, `${query} is not ${name}`);
+  }
+  // Spelling and spacing can still differ when the numbers are the same.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "Pier 25 Playground" }, "Pier 25 Playgroud"), true);
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "9/11 Memorial & Museum" }, "911 Memorial"), true);
+});
+
 test("isNearbyPlaceCandidateRelevant accepts an acronym of the place name", () => {
   assert.equal(
     isNearbyPlaceCandidateRelevant(
@@ -294,6 +307,23 @@ test("signTextMatchesPlaceName confirms only signs that name the destination", (
   assert.equal(signTextMatchesPlaceName("CITIZENS BANK", "Citi"), false);
   assert.equal(signTextMatchesPlaceName("PIZZA", "Frank's Pizza"), false);
   assert.equal(signTextMatchesPlaceName("NO_TEXT", "Subway"), false);
+});
+
+test("signTextMatchesPlaceName never treats a different number as a misspelling", () => {
+  for (const [sign, name] of [["PIER 26", "Pier 25"], ["STUDIO 55", "Studio 54"], ["PIER 2", "Pier 25"]]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), false, `${sign} is not ${name}`);
+  }
+  // Spelling can still differ, and other numbers on the sign don't matter.
+  for (const [sign, name] of [
+    ["FITTER MAN HALL", "Fiterman Hall"],
+    ["PIER 25 PLAYGROUD", "Pier 25 Playground"],
+    ["PEIR 25 24 HOURS", "Pier 25"],
+    ["DUNKIN' OPEN 24 HOURS", "Dunkin'"],
+    ["DUNKN' OPEN 24 HOURS", "Dunkin'"],
+    ["DUNKN'\nOPEN 24 HOURS", "Dunkin'"],
+  ]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), true, `${sign} names ${name}`);
+  }
 });
 
 test("candidatesAtOtherAddresses drops listings at the same street address, ignoring case and punctuation", () => {
