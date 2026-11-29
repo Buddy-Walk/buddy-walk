@@ -199,6 +199,19 @@ export function isNearbyPlaceCandidateRelevant(
 }
 
 /**
+ * fuzzyNameMatch ignores spaces, so a "PIER 2 5PM" sign would name Pier 25.
+ * The second check puts a "-" between numbers, so they stay apart. The first
+ * check is still needed, or a letter could count as a misspelled "-".
+ */
+function fuzzySignMatch(normalizedQuery: string, normalizedName: string): boolean {
+  const keepApart = (text: string) => text.replace(/(?<=\d) (?=\d)/g, "-");
+  return (
+    fuzzyNameMatch(normalizedQuery, normalizedName) &&
+    fuzzyNameMatch(keepApart(normalizedQuery), keepApart(normalizedName))
+  );
+}
+
+/**
  * Whether text read off a storefront names the destination. Names under five
  * letters must appear as whole words so "Citi" never matches "Citizens Bank".
  */
@@ -216,9 +229,8 @@ export function signTextMatchesPlaceName(signText: string, placeName: string): b
     // A sign fragment may only stand in for the name when it covers most of
     // it, so a generic "PIZZA" sign cannot confirm "Frank's Pizza".
     return (
-      compactText.includes(compactName) ||
-      fuzzyNameMatch(name, text) ||
-      (compactText.length >= compactName.length * 0.75 && fuzzyNameMatch(text, name))
+      fuzzySignMatch(name, text) ||
+      (compactText.length >= compactName.length * 0.75 && fuzzySignMatch(text, name))
     );
   });
 }
