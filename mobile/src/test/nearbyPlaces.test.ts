@@ -355,6 +355,52 @@ test("Last Meters finds a business whose full name has a number in the middle", 
   assert.deepEqual(ambiguousLastMetersBranches([other], selected, "Pier 1 Imports"), [other]);
 });
 
+test("Last Meters finds a name that starts with a number and its address only when a listed place has both", () => {
+  const rank = (query: string, ...places: (readonly [name: string, address: string])[]) => rankLastMetersDestinationCandidates(
+    places.map(([name, address], index) => hybridPlace(`${name}: ${address}`, name, 10 + index, address)), hybridOrigin, query,
+  ).map(candidate => candidate.place_id);
+  for (const [query, name, wrong, right] of [
+    ["7-Eleven at 110 William Street", "7-Eleven", "84 William St", "110 William St"],
+    ["7-Eleven 12A Monroe Court", "7-Eleven", "12 Monroe Ct", "12A Monroe Ct"],
+    ["99 Ranch, 100 Main Street", "99 Ranch Market", "200 Prince St", "100 Main St"],
+    ["2 Bros Pizza 32 St Marks Place", "2 Bros Pizza", "601 6th Ave", "32 St Marks Pl"],
+    ["7th Street Burger 485 Broadway", "7th Street Burger", "91 E 7th St", "485 Broadway"],
+    // Without a door number, the full name is needed.
+    ["7-Eleven on 34th Street", "7-Eleven", "8th Ave", "34th St"],
+    ["99 Ranch Market, Main Street", "99 Ranch Market", "Prince St", "Main St"],
+    ["7th Street Burgers At Broadway", "7th Street Burger", "E 7th St", "Broadway"],
+  ] as const) {
+    assert.deepEqual(rank(query, [name, wrong], ["Deli", right], [name, right]), [`${name}: ${right}`], query);
+    assert.deepEqual(rank(query, [name, wrong], ["Deli", right]), [], `${query} needs both the name and the address`);
+  }
+  // Part of an address, a cross street, an area, or a short name without a door number is not enough.
+  for (const [query, ...places] of [
+    ["99 Bowery at Delancey Street", ["Bowery", "Delancey St"], ["99 Bowery", "99 Bowery"]],
+    ["350 5th Avenue", ["350", "5th Ave"]], ["350 W 34 Street, New York", ["W", "34 St, New York"]],
+    ["350 W 34 Street & 8 Avenue", ["W", "34 St & 8 Ave"]], ["200 34 Court, St George", ["200", "34 Ct, St George"]],
+    ["80 Nassau Street Apt 5, Fulton Street", ["Nassau", "5 Fulton St"]], ["10 Bay Street, St George", ["10 Bay Street", "St George"]],
+    ["80 Nassau St, New York", ["80 Nassau St", "New York"]], ["99 Ranch on Main Street", ["99 Ranch Market", "Main St"]],
+    ["7-Eleven on Monroe Court", ["7-Eleven", "10 Main St"]],
+  ] as const) assert.deepEqual(rank(query, ...places), [], query);
+  // A place that can't be chosen can't lead to another place on its street.
+  for (const extra of [{ business_status: "CLOSED_PERMANENTLY" }, { geometry: hybridPlace("", "", 501).geometry }, { place_id: undefined }]) {
+    const places = [hybridPlace("market", "Market", 10, "Main St"), hybridPlace("ranch", "99 Ranch Market", 20, "Main St", extra)];
+    assert.deepEqual(rankLastMetersDestinationCandidates(places, hybridOrigin, "99 Ranch Market on Main Street"), []);
+  }
+  // An address that matches the whole request still comes first.
+  assert.deepEqual(rank("2 MetroTech Center, 100 Willoughby Street", ["2 MetroTech Center", "100 Willoughby St"],
+    ["Cafe", "2 MetroTech Center, 100 Willoughby St"]), ["Cafe: 2 MetroTech Center, 100 Willoughby St"]);
+  // Trying every split of a long request is slow, so only short requests are split.
+  for (const [length, found] of [[120, true], [121, false]] as const) {
+    const name = `7 ${"a".repeat(length - ", 80 Nassau St".length - 2)}`;
+    assert.equal(rank(`${name}, 80 Nassau St`, [name, "80 Nassau St"]).length > 0, found, `${length} characters`);
+  }
+  // Two branches on that street still need a choice.
+  const selected = { placeId: "near", placeName: "7-Eleven", placeAddress: "34th St, New York", distanceMeters: 30, types: ["store"] };
+  const other = { placeId: "other", name: "7-Eleven", address: "34th St, Queens", distanceMeters: 35, types: ["store"], relevant: true, source: "nearby" };
+  assert.deepEqual(ambiguousLastMetersBranches([other], selected, "7-Eleven on 34th Street"), [other]);
+});
+
 test("Last Meters explicit address rejects a nearer wrong branch and an unrelated business at the right address", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("wrong", "Target", 10, "600 Broadway"), hybridPlace("unrelated", "Other Store", 5),
