@@ -79,6 +79,48 @@ test("isNearbyPlaceCandidateRelevant rejects fuzzy brand substitutions", () => {
   );
 });
 
+test("isNearbyPlaceCandidateRelevant rejects a name that leaves out the number", () => {
+  for (const [query, name] of [
+    ["7 World Trade Center", "World Trade Center"],
+    ["7 World Trade Center lobby", "World Trade Center"],
+    ["75 Chambers Street", "Chambers St"],
+    ["38-01 Broadway", "Broadway"],
+    ["Terminal 4", "Terminal"],
+    ["Studio 54", "Studio"],
+    ["7-Eleven 34", "7-Eleven"],
+    ["One World Trade Center", "World Trade Center"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), false, `${query} is not ${name}`);
+  }
+  for (const number of ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name: "Terminal" }, `Terminal ${number}`), false, number);
+  }
+  // A number with other words can say where the place is, such as Terminal 4.
+  for (const [query, name] of [
+    ["Shake Shack Terminal 4", "Shake Shack"],
+    ["Terminal 4 Shake Shack", "Shake Shack"],
+    ["Shake Shack Terminal Four", "Shake Shack"],
+    ["Starbucks Pier 17", "Starbucks"],
+    ["Starbucks 34th", "Starbucks"],
+    ["24 hour Walgreens", "Walgreens"],
+    ["Joe's Pizza 7 Carmine Street", "Joe's Pizza"],
+    ["7 World Trade Center Starbucks", "Starbucks"],
+    // The first part is "Pier 17", not "Pier 1" and then "7".
+    ["Pier 17 Pier 1", "Pier 1"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), true, `${query} is ${name}`);
+  }
+  // The name can still have a number that the request leaves out.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "7 World Trade Center" }, "World Trade Center"), true);
+  // "Sixpoint" has no number, so its result doesn't change.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "Point" }, "Sixpoint"), true);
+  // A place can still match by its door number.
+  assert.equal(
+    isNearbyPlaceCandidateRelevant({ name: "Hudson Yards", vicinity: "30 Hudson Yards" }, "30 Hudson Yards"),
+    true
+  );
+});
+
 test("selectNearbyPlaceCandidate chooses the nearest valid result", () => {
   const selected = selectNearbyPlaceCandidate(
     [
