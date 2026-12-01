@@ -416,6 +416,29 @@ test("Last Meters checks an address or street before the comma when an area foll
   assert.deepEqual(rankListed("Hotel 50 Bowery, 50 Bowery", ["Hotel 50 Bowery", "50 Bowery"]), ["Hotel 50 Bowery: 50 Bowery"]);
 });
 
+test("Last Meters doesn't mistake a street or address for an area", () => {
+  for (const [query, name, wrong, right] of [
+    ["Target, Monroe Court", "Target", "10 Main St", "12 Monroe Ct"], ["Starbucks Monroe Court, New York", "Starbucks", "10 Main St", "12 Monroe Ct, New York"],
+    ["Starbucks, Park Row", "Starbucks", "195 Broadway", "38 Park Row"], ["Starbucks, Grand Concourse", "Starbucks", "200 E 161st St", "900 Grand Concourse"],
+    ["Starbucks, River Terrace", "Starbucks", "225 Liberty St", "1 River Terrace"], ["Starbucks, Union Square West", "Starbucks", "10 Union Square E", "29 Union Square West"],
+    ["Target, at 10 Union Square E", "Target", "600 Broadway", "10 Union Square E"], ["Target, 10 Union Square E, New York", "Target", "600 Broadway", "10 Union Square E, New York"],
+    ["Starbucks, on Nassau", "Starbucks", "195 Broadway", "80 Nassau St"], ["Starbucks, on 8th Avenue", "Starbucks", "200 7th Ave", "250 8th Avenue"],
+  ] as const) {
+    assert.deepEqual(rankListed(query, [name, wrong], [name, right]), [`${name}: ${right}`], query);
+    assert.deepEqual(rankListed(query, [name, wrong]), [], `${query} never selects a place somewhere else`);
+  }
+  for (const query of ["Target, Union Square, 10 Union Square E", "Target, 34th", "Target, W 34th", "Target, One Penn Plaza", "Target at One Penn Plaza, New York",
+    "Target, Chambers and Greenwich", "Target, Chambers & Greenwich", "Target, Kings Highway", "Target, Theatre Alley", "Target, Peck Slip"]) {
+    assert.deepEqual(rankListed(query, ["Target", "600 Broadway"]), [], query);
+  }
+  assert.deepEqual(rankListed("Union Square East Starbucks, New York", ["Union Square", "1 Union Square East"]), []);
+  // These are areas or places in a building, even with a number, or a word that can be part of a street name.
+  for (const area of ["Court Square", "Long Island City, Court Square", "Windsor Terrace", "Prospect Park South", "Food Court", "Dining Concourse, Grand Central",
+    "Midtown East", "Pier 17", "Terminal 4, JFK Airport", "2nd Floor", "Room 305", "New York, NY 10007", "Two Bridges", "Roosevelt Island"]) {
+    assert.deepEqual(rankListed(`Target, ${area}`, ["Target", "1 Test St"]), ["Target: 1 Test St"], area);
+  }
+});
+
 test("Last Meters does not discard an explicit unit number", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("unit1", "Target", 10, "255 Greenwich St Suite 1"),
