@@ -333,6 +333,26 @@ test("Last Meters ignores the names of places it can't choose", async t => {
   assert.deepEqual(rows[0].safetyReasons, ["destination_branch_ambiguous"]);
 });
 
+test("Last Meters puts places at the requested address before a place with that name on another street", async t => {
+  const { choose } = startChoosing(t);
+  // OpenStreetMap lists the building named 642 9th Ave at 359 W 45th St.
+  assert.equal(await choose("642 9th Ave", business("building", "642 9th Ave", 40, "359 W 45th St"), business("cafe", "Corner Cafe", 60, "642 9th Ave")), "cafe");
+  assert.equal(await choose("40 St Marks Place", business("building", "40 St Marks Place", 40, "131 2nd Ave"), business("tea", "Tea Shop", 60, "40 St Marks Pl")), "tea");
+  assert.equal(await choose("Target 255 Greenwich St", business("elsewhere", "Target 255 Greenwich St", 40, "600 Broadway"), business("right", "Target", 60)), "right");
+  // Among the places at the address, the one with that name still comes first.
+  assert.equal(await choose("38 Warren St", business("elsewhere", "38 Warren St", 30, "200 Broadway"), business("shop", "Noho Books", 40, "38 Warren St"),
+    business("right", "38 Warren St", 60, "38 Warren St")), "right");
+  // Without a place at the address, the name is enough.
+  assert.equal(await choose("520 Park Avenue", business("building", "520 Park Avenue", 60, "45 E 60th St"), business("cafe", "Corner Cafe", 40, "500 Park Ave")), "building");
+  // The tavern at 80 St Marks Pl isn't the theater, so the theater's full name still decides.
+  assert.equal(await choose("Theatre 80 St Marks", business("tavern", "Corner Tavern", 40, "80 St Marks Pl"), business("theater", "Theatre 80 St. Marks", 60, "131 2nd Ave")), "theater");
+  // "Court" could be the whole street, but 10 Court still finds 10 Court St.
+  assert.equal(await choose("10 Court", business("right", "Noho Books", 60, "10 Court St")), "right");
+  // These start with a street's number, not a door number: a clothing store and a subway station.
+  assert.equal(await choose("2nd Street", business("cafe", "Corner Cafe", 30, "2nd St"), business("store", "2nd STREET", 60, "2875 Broadway")), "store");
+  assert.equal(await choose("116 St", business("cafe", "Corner Cafe", 30, "116 St Nicholas Ave"), business("station", "116 St", 60, "New York")), "station");
+});
+
 test("Last Meters does not verify a place outside 500 m, while the shared lookup retains its old radius", async t => {
   const { trial, rows, googleRequests } = arrange(t, { places: [business("far", "Target", 600)] });
   const shared = await getVerifiedNearbyDestination(REQUEST.lat, REQUEST.lng, "Target");
