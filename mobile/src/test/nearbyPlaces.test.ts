@@ -439,6 +439,30 @@ test("Last Meters doesn't mistake a street or address for an area", () => {
   }
 });
 
+test("Last Meters matches only a whole street name", () => {
+  for (const [query, wrong, right] of [
+    ["Deli, Broadway", "125 W Broadway, New York", "195 Broadway, New York"], ["Deli, Broadway, New York", "50 East Broadway, New York", "195 Broadway, New York"],
+    ["Deli on Broadway, New York", "125 West Broadway, New York", "195 Broadway, New York"], ["Deli, Park Avenue", "400 Park Ave S, New York", "3 Park Ave, New York"],
+    ["Deli, 7th Avenue", "69 7th Ave South, New York", "200 7th Ave, New York"],
+    ["Deli, Park Avenue South", "3 Park Ave, New York", "400 Park Ave South, New York"], ["Deli, West Street", "20 Little West St, New York", "200 West St, New York"],
+    ["Deli, William Street", "10 S William St, New York", "84 William St, New York"], ["Deli, 12th Street", "10 Little W 12th St, New York", "300 W 12th St, New York"],
+    // The direction before a numbered street belongs to the address.
+    ["Deli West 34th Street", "20 East 34th St, New York", "100 West 34th St, New York"], ["Deli on E 3rd Street, New York", "200 W 3rd St, New York", "150 E 3rd St, New York"],
+  ] as const) {
+    assert.deepEqual(rankListed(query, ["Deli", wrong], ["Deli", right]), [`Deli: ${right}`], query);
+    assert.deepEqual(rankListed(query, ["Deli", wrong]), [], `${query} never selects a place on another street`);
+  }
+  // People often leave out East or West on numbered streets and Houston Street. Other words can come before the door number or after the street.
+  for (const [query, address] of [
+    ["Deli, 34th Street", "100 W 34th St, New York"], ["Deli, Houston Street", "10 East Houston St, New York"], ["Deli, West Broadway", "125 West Broadway, New York"],
+    ["Deli, Astoria Boulevard", "100-01 Astoria Blvd, East Elmhurst"], ["Deli, 9th Avenue", "Chelsea Market, 75 9th Ave, New York"],
+    ["Deli, 8th Avenue", "8th Avenue, New York"], ["Deli, Carmine Street", "7A Carmine St #2, New York"], ["Deli 8th Avenue New York", "250 8th Avenue, New York"],
+  ] as const) assert.deepEqual(rankListed(query, ["Deli", address]), [`Deli: ${address}`], query);
+  // A door number must match from its first digit.
+  assert.deepEqual(rankListed("Deli, 5 Greenwich St", ["Deli", "255 Greenwich St"]), []);
+  assert.deepEqual(splitLastMetersDestinationQuery("Deli at 100 West 34th Street"), { name: "Deli", address: "100 West 34th Street" });
+});
+
 test("Last Meters does not discard an explicit unit number", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("unit1", "Target", 10, "255 Greenwich St Suite 1"),
