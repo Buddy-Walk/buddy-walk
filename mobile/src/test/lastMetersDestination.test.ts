@@ -292,6 +292,47 @@ test("Last Meters explicit business address selects the requested branch, not th
   assert.equal(result.kind === "ok" && result.value.placeId, "right");
 });
 
+/** `choose` runs verifyDestination on these Google results and returns the chosen Place ID, if any. */
+function startChoosing(t: TestContext) {
+  const google: Google = { places: [] };
+  const { trial, rows } = arrange(t, google);
+  const choose = async (destination: string, ...places: object[]) => {
+    google.places = places;
+    const result = await verifyDestination(trial, REQUEST, destination);
+    return result.kind === "ok" ? result.value.placeId : undefined;
+  };
+  return { google, trial, rows, choose };
+}
+
+test("Last Meters ignores the names of places it can't choose", async t => {
+  const { google, trial, rows, choose } = startChoosing(t);
+  for (const [meters, extra] of [
+    [2000, {}], [501, {}], [40, { business_status: "CLOSED_PERMANENTLY" }], [40, { place_id: undefined }], [40, { geometry: {} }],
+  ] as const) {
+    const unavailable = (name: string, address: string) => business("unavailable", name, meters, address, extra);
+    const label = JSON.stringify([meters, ...Object.keys(extra)]);
+    const similar = business("similar", "38 Warren Pl", 30, "38 Warren Pl");
+    // 38 Warren St is still an address, not a name that 38 Warren Pl is close to.
+    assert.equal(await choose("38 Warren St", similar, business("right", "Noho Books", 60, "38 Warren St"), unavailable("38 Warren St", "38 Warren St")), "right", label);
+    assert.equal(await choose("38 Warren St", similar, unavailable("38 Warren St", "38 Warren St")), undefined, label);
+    // A request with a name and an address still needs both.
+    assert.equal(await choose("Target 255 Greenwich St", business("wrong", "Target", 30, "600 Broadway"), business("right", "Target", 60),
+      unavailable("Target 255 Greenwich St", "255 Greenwich St")), "right", label);
+    assert.equal(await choose("Pier 57 Food Hall", business("part", "Food Hall", 30), unavailable("Pier 57 Food Hall", "25 11th Ave")), undefined, label);
+  }
+  // The log still lists places that can't be chosen.
+  google.places = [business("right", "Noho Books", 60, "38 Warren St"), business("far", "38 Warren St", 2000, "38 Warren St")];
+  const result = await verifyDestination(trial, REQUEST, "38 Warren St");
+  const { placeCandidates, candidateSummary } = result.kind === "ok" ? result.value : assert.fail();
+  assert.deepEqual(placeCandidates.map(({ placeId, relevant }) => [placeId, relevant]), [["right", true], ["far", false]]);
+  assert.match(candidateSummary, /; 2 raw results\n/);
+  // Last Meters still asks which unit the user means.
+  google.places = [business("four", "Noho Books", 30, "38 Warren St #4"), business("five", "Upstairs Yoga", 35, "38 Warren St #5"),
+    business("closed", "38 Warren St", 40, "38 Warren St", { business_status: "CLOSED_PERMANENTLY" })];
+  await resolveLastMetersStep(await verifyDestination(trial, REQUEST, "38 Warren St"));
+  assert.deepEqual(rows[0].safetyReasons, ["destination_branch_ambiguous"]);
+});
+
 test("Last Meters does not verify a place outside 500 m, while the shared lookup retains its old radius", async t => {
   const { trial, rows, googleRequests } = arrange(t, { places: [business("far", "Target", 600)] });
   const shared = await getVerifiedNearbyDestination(REQUEST.lat, REQUEST.lng, "Target");
