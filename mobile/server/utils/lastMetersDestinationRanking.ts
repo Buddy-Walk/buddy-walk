@@ -98,9 +98,17 @@ export function hasValidLastMetersPlaceCoordinates(candidate: NearbyPlaceCandida
 function destinationParts(query: string, candidates: { name?: string }[]): { name: string; address: string } {
   const name = normalizeNearbyPlaceQuery(query);
   const compact = (text = "") => normalize(text).replace(/ /g, "");
-  return candidates.some(candidate => compact(candidate.name) === compact(name))
+  // The log also lists places that can't be chosen. They aren't marked as relevant, and their names don't count.
+  return candidates.some((candidate: { name?: string; relevant?: boolean }) =>
+    candidate.relevant !== false && compact(candidate.name) === compact(name))
     ? { name, address: "" }
     : splitLastMetersDestinationQuery(query);
+}
+
+/** The places to rank. A closed or distant place can't be chosen, so its name must not change how the request is read. */
+export function lastMetersPlacesToRank(candidates: NearbyPlaceCandidate[], origin: { lat: number; lng: number }): NearbyPlaceSelection[] {
+  return selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
+    !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate)), origin, LAST_METERS_DESTINATION_RADIUS_METERS);
 }
 
 /** Pure opt-in ranking; Google retrieval and the shared distance selector are unchanged. */
