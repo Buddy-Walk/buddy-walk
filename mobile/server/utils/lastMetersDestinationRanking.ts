@@ -97,12 +97,16 @@ export function hasValidLastMetersPlaceCoordinates(candidate: NearbyPlaceCandida
 /** A listed business's full name is never split, so the number in Pod 51 Hotel isn't read as an address. */
 function destinationParts(query: string, candidates: { name?: string }[]): { name: string; address: string } {
   const name = normalizeNearbyPlaceQuery(query);
-  const compact = (text = "") => normalize(text).replace(/ /g, "");
   // The log also lists places that can't be chosen. They aren't marked as relevant, and their names don't count.
-  return candidates.some((candidate: { name?: string; relevant?: boolean }) =>
-    candidate.relevant !== false && compact(candidate.name) === compact(name))
+  return candidates.some((candidate: { name?: string; relevant?: boolean }) => candidate.relevant !== false && hasFullName(candidate, name))
     ? { name, address: "" }
     : splitLastMetersDestinationQuery(query);
+}
+
+/** Spaces and punctuation can differ, so PS 234 matches P.S. 234, but the words and numbers must be the same. */
+function hasFullName(place: { name?: string }, name: string): boolean {
+  const compact = (text = "") => normalize(text).replace(/ /g, "");
+  return compact(place.name) === compact(name);
 }
 
 /** After `addressKey`, starts with a door number. In 2nd st and 116 st, the number is part of the street's name. */
@@ -111,7 +115,8 @@ const DOOR_NUMBER = /^\d+[a-z]? (?!(?:st|ave|rd|blvd|dr|ln|ct|pl|pkwy)$)/;
 /**
  * The places to rank. A closed or distant place can't be chosen, so its name must not change how the request is read.
  * Places that match the name and address in the request come first. A building named 642 9th Ave can be on another
- * street, so it must not replace a place at 642 9th Ave.
+ * street, so it must not replace a place at 642 9th Ave. If nothing matches, only places with the full name count, so
+ * I.S. 234 can't replace P.S. 234. If no place has the full name, every place that can be chosen is ranked.
  */
 export function lastMetersPlacesToRank(candidates: NearbyPlaceCandidate[], origin: { lat: number; lng: number }, query: string): NearbyPlaceSelection[] {
   const eligible = selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
@@ -119,7 +124,8 @@ export function lastMetersPlacesToRank(candidates: NearbyPlaceCandidate[], origi
   const { name, address } = splitLastMetersDestinationQuery(query);
   const matches = eligible.filter(place => lastMetersAddressMatches(place, address)
     && (name ? lastMetersNameMatch(place, name).relevant : DOOR_NUMBER.test(addressKey(address))));
-  return matches.length > 0 ? matches : eligible;
+  const named = eligible.filter(place => hasFullName(place, normalizeNearbyPlaceQuery(query)));
+  return [matches, named].find(places => places.length > 0) ?? eligible;
 }
 
 /** Pure opt-in ranking; Google retrieval and the shared distance selector are unchanged. */

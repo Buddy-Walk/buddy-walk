@@ -353,6 +353,13 @@ test("Last Meters puts places at the requested address before a place with that 
   assert.equal(await choose("116 St", business("cafe", "Corner Cafe", 30, "116 St Nicholas Ave"), business("station", "116 St", 60, "New York")), "station");
 });
 
+test("Last Meters chooses a place with the full name over a nearer one with a similar name", async t => {
+  const { choose } = startChoosing(t);
+  assert.equal(await choose("PS 234 Independence School", business("similar", "I.S. 234 Independence School", 30, "1 Main St"),
+    business("right", "P.S. 234 Independence School", 60, "292 Greenwich St")), "right");
+  assert.equal(await choose("3101 38th Rd", business("similar", "31-01 38th Dr", 30, "31-01 38th Dr"), business("right", "31-01 38th Rd", 60, "31-01 38th Rd")), "right");
+});
+
 test("Last Meters does not verify a place outside 500 m, while the shared lookup retains its old radius", async t => {
   const { trial, rows, googleRequests } = arrange(t, { places: [business("far", "Target", 600)] });
   const shared = await getVerifiedNearbyDestination(REQUEST.lat, REQUEST.lng, "Target");
