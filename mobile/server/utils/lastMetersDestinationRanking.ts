@@ -89,17 +89,19 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
 function hasDoorNumber(address: string): boolean {
   return /^\d+(?!\d|(?:st|nd|rd|th)\b)/i.test(address);
 }
-/** Street words after `addressKey`. A leading "st" is usually Saint. */
-const STREET_NAME = /\b(?:ave|rd|blvd|dr|ln|pl|pkwy|broadway|bowery)\b| st\b/;
+/** Street words after `addressKey`. A leading "st" is usually Saint. The last part is for names such as Central Park West. */
+const STREET_NAME = /\b(?:ave|rd|blvd|dr|ln|pl|pkwy|alley|aly|crescent|expressway|expy|highway|hwy|loop|mews|oval|row|slip|turnpike|tpke|walk|way|broadway|bowery|grand concourse)\b| (?:st|ct|terrace|ter)\b|\b(?:park|plaza|square|sq) (?:[nsew]|north|south|east|west)\b/;
 const ENDS_IN_STREET = new RegExp(`(?:${STREET_NAME.source})$`);
+/** Areas, or places in a building, that look like streets after `addressKey`. */
+const NOT_STREETS = /\b(?:ct (?:square|sq)|food ct|windsor (?:terrace|ter)|prospect park (?:south|s))\b/g;
 
 /**
- * Whether text gives a street or an address such as 10 Union Square. A number at the end can be part of
+ * Whether text gives a street, cross streets or an address such as 10 Union Square. A number at the end can be part of
  * a place, as in Terminal 4, and 2nd floor isn't a street. A street usually follows "on", but not in "on Roosevelt Island".
  */
 function namesAddress(text: string): boolean {
-  return /\d\w*\s+(?!floor\b)\w|\d(?:st|nd|rd|th)\b(?!\s+floor\b)|^on\s+(?!the\b|.*\bisland\b)/i.test(text)
-    || STREET_NAME.test(addressKey(text));
+  return /\d\w*\s+(?!floor\b)\w|\d(?:st|nd|rd|th)\b(?!\s+floor\b)|^on\s+(?!the\b|.*\bisland\b)|^(?:at\s+)?one\s|\band\b|&/i.test(text)
+    || STREET_NAME.test(addressKey(text).replace(NOT_STREETS, ""));
 }
 
 /** Whether the listed address starts with this address or, without a door number, includes this street. */
@@ -113,7 +115,7 @@ function isListedAt(candidate: Pick<NearbyPlaceCandidate, "vicinity" | "formatte
 
 export function lastMetersAddressMatches(candidate: Pick<NearbyPlaceCandidate, "vicinity" | "formatted_address">, explicitAddress: string): boolean {
   // Listed addresses often leave out an area such as Tribeca, so it rules nothing out.
-  const isArea = !hasDoorNumber(explicitAddress) && !STREET_NAME.test(addressKey(explicitAddress));
+  const isArea = !hasDoorNumber(explicitAddress) && !namesAddress(explicitAddress);
   return isArea || isListedAt(candidate, explicitAddress);
 }
 
