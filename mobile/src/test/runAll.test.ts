@@ -1,6 +1,7 @@
 import './doorfrontUri.ts';
 import '../config/apiHosts.test.ts';
 import './serverMode.test.ts';
+import './dockerImageFiles.test.ts';
 import './sentryDebugRoute.test.ts';
 import './sentryPrivacy.test.ts';
 import './lastMetersNavigation.test.ts';
