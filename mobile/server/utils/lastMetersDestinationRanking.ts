@@ -41,6 +41,9 @@ export function splitLastMetersDestinationQuery(query: string): { name: string; 
     // In Pod 51 Hotel on Broadway, the number is part of the name.
     if (hasDoorNumber(address) && STREET_NAME.test(addressKey(address)) && !/ (?:at|on|near) /i.test(address)) return { name, address: address + text.slice(comma) };
   }
+  // West 34th Street isn't East 34th Street, so a direction before a numbered street belongs to the address.
+  const street = text.match(/^([^,\d]+?)\s+(?:(?:at|on)\s+)?((?:[nsew]\.?|north|south|east|west)\s+\d+(?:st|nd|rd|th)\b.*)$/i);
+  if (street) return { name: street[1], address: street[2] };
   if (comma >= 0) return { name: text.slice(0, comma).trim(), address: text.slice(comma + 1).trim() };
   const address = text.match(/^(.+?)\s+(?:at\s+)?(\d+[a-z-]*\s+.+)$/i);
   return address ? { name: address[1].trim(), address: address[2].trim() } : { name: text, address: "" };
@@ -104,12 +107,18 @@ function namesAddress(text: string): boolean {
     || STREET_NAME.test(addressKey(text).replace(NOT_STREETS, ""));
 }
 
-/** Whether the listed address starts with this address or, without a door number, includes this street. */
+/**
+ * Whether the listed address starts with this address or, without a door number, is on this street. It must be the
+ * whole street name: Broadway isn't W Broadway, and Park Ave and 7th Ave aren't Park Ave S and 7th Ave S. Only
+ * numbered streets and Houston Street match without East or West, because people often leave it out.
+ */
 function isListedAt(candidate: Pick<NearbyPlaceCandidate, "vicinity" | "formatted_address">, address: string): boolean {
   const expected = addressKey(address).replace(/^(?:at|on) /, "");
+  const direction = /^(?:\d|houston )/.test(expected) ? "(?:(?:[nsew]|north|south|east|west) )?" : "";
+  const street = new RegExp(`^(?:.*\\d\\S* )?${direction}${expected} ${/^(?:park|7th) ave$/.test(expected) ? "(?!s |south )" : ""}`);
   return [candidate.vicinity, candidate.formatted_address].some(listed => {
-    const actual = ` ${addressKey(listed || "")} `;
-    return hasDoorNumber(expected) ? actual.startsWith(` ${expected} `) : actual.includes(` ${expected} `);
+    const actual = `${addressKey(listed || "")} `;
+    return hasDoorNumber(expected) ? actual.startsWith(`${expected} `) : street.test(actual);
   });
 }
 
