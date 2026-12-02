@@ -368,6 +368,54 @@ test("Last Meters matches a named street anywhere in the address, and an area ne
   for (const query of ["14th Street", ", Tribeca"]) assert.deepEqual(rank(query, hybridPlace("any", "Target", 25, "10 14th St")), [], query);
 });
 
+/** Ranks listed places, nearest first, and returns the eligible ones as "name: address". */
+function rankListed(query: string, ...places: (readonly [name: string, address: string])[]) {
+  return rankLastMetersDestinationCandidates(
+    places.map(([name, address], index) => hybridPlace(`${name}: ${address}`, name, 30 + index, address)), hybridOrigin, query,
+  ).map(candidate => candidate.place_id);
+}
+
+test("Last Meters checks an address or street before the comma when an area follows it", () => {
+  for (const [query, name, wrong, right] of [
+    ["Target at 255 Greenwich St, New York", "Target", "600 Broadway, New York", "255 Greenwich St, New York"],
+    ["Target 255 Greenwich Street, New York", "Target", "257 Greenwich St, New York", "255 Greenwich St, New York"],
+    ["Starbucks at 125 Chambers St, New York", "Starbucks Coffee Company", "195 Broadway, New York", "125 Chambers St, New York"],
+    ["Target at 10 Union Square E, New York", "Target", "600 Broadway, New York", "10 Union Square E, New York"],
+    ["Target at 255 Greenwich St, Suite 2", "Target", "255 Greenwich St Suite 1", "255 Greenwich St #2"],
+    ["Starbucks 8th Avenue, New York", "Starbucks", "200 7th Ave, New York", "250 8th Ave, New York"],
+    ["Starbucks on 8th Avenue, New York", "Starbucks", "200 7th Ave, New York", "250 8th Ave, New York"],
+    ["Starbucks on Nassau Street, New York", "Starbucks", "195 Broadway, New York", "80 Nassau St, New York"],
+    ["Starbucks Nassau Street, New York", "Starbucks", "195 Broadway, New York", "80 Nassau St, New York"],
+    ["Starbucks near Broadway on 8th Avenue, New York", "Starbucks", "200 7th Ave, New York", "250 8th Ave, New York"],
+    ["Pod 51 Hotel at 230 E 51st St, New York", "Pod 51 Hotel", "51 Hotel St, New York", "230 E 51st St, New York"],
+  ] as const) {
+    assert.deepEqual(rankListed(query, [name, wrong], [name, right]), [`${name}: ${right}`], query);
+    assert.deepEqual(rankListed(query, [name, wrong]), [], `${query} never selects a place somewhere else`);
+  }
+  // If the listed address doesn't have the whole address, Last Meters can't verify it. A street's own station isn't the store.
+  for (const [query, ...places] of [
+    ["Target at 255 Greenwich St, Tribeca", ["Target", "600 Broadway"], ["Target", "255 Greenwich St, New York"]],
+    ["Target 255 Greenwich Street, NY", ["Target", "600 Broadway"], ["Target", "255 Greenwich St, New York"]],
+    ["Starbucks on 8th Avenue, Brooklyn", ["Starbucks", "250 8th Ave, New York"]],
+    ["Starbucks on Nassau, New York", ["Starbucks", "195 Broadway"]], ["310 Bowery, NoHo", ["Bowery", "Bowery"]],
+    ["Starbucks on Chambers Street, New York", ["Chambers Street", "Chambers St"], ["Starbucks", "195 Broadway"]],
+    ["Broadway Starbucks, New York", ["Broadway", "Broadway"], ["Starbucks", "80 Nassau St"]], ["Broadway Starbucks, New York", ["Broadway", "Broadway"]],
+    ["Nassau Street Starbucks, New York", ["Nassau", "Nassau St"]],
+  ] as const) assert.deepEqual(rankListed(query, ...places), [], query);
+  // Numbers and street words in the listed name aren't an address. Neither is an area, a floor or a place it's near.
+  for (const [query, name] of [
+    ["Pod 51 Hotel, Midtown", "Pod 51 Hotel"], ["Pod 51 Hotel near Broadway, Midtown", "Pod 51 Hotel"], ["AMC 34th Street 14, Midtown", "AMC 34th Street 14"],
+    ["Saks Fifth Avenue, Midtown", "Saks Fifth Avenue"], ["Museum at Eldridge Street, Chinatown", "Museum at Eldridge Street"],
+    ["Studio 54 Lobby, Midtown", "Studio 54"], ["Bowery Hotel at Grand Central, Midtown", "Bowery Hotel"], ["Broadway Station, Astoria", "Broadway"],
+    ["Target Tribeca, New York", "Target"], ["Shake Shack Terminal 4, Queens", "Shake Shack"],
+    ["Fiterman Hall 2nd Floor, Tribeca", "Fiterman Hall"], ["Starbucks on Roosevelt Island, New York", "Starbucks"],
+    ["Starbucks near Nassau Street, New York", "Starbucks"],
+  ] as const) assert.deepEqual(rankListed(query, [name, "1 Test St"]), [`${name}: 1 Test St`], query);
+  // An address after the comma still decides.
+  assert.deepEqual(rankListed("Target on Broadway, 255 Greenwich St", ["Target", "600 Broadway"], ["Target", "255 Greenwich St"]), ["Target: 255 Greenwich St"]);
+  assert.deepEqual(rankListed("Hotel 50 Bowery, 50 Bowery", ["Hotel 50 Bowery", "50 Bowery"]), ["Hotel 50 Bowery: 50 Bowery"]);
+});
+
 test("Last Meters does not discard an explicit unit number", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("unit1", "Target", 10, "255 Greenwich St Suite 1"),

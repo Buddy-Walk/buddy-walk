@@ -35,6 +35,12 @@ export function splitLastMetersDestinationQuery(query: string): { name: string; 
     return { name: "", address: text };
   }
   const comma = text.indexOf(",");
+  // A street address can start before the comma, as in Target at 255 Greenwich St, New York.
+  if (comma >= 0 && !hasDoorNumber(text.slice(comma + 1).trim())) {
+    const { name, address } = splitLastMetersDestinationQuery(text.slice(0, comma));
+    // In Pod 51 Hotel on Broadway, the number is part of the name.
+    if (hasDoorNumber(address) && STREET_NAME.test(addressKey(address)) && !/ (?:at|on|near) /i.test(address)) return { name, address: address + text.slice(comma) };
+  }
   if (comma >= 0) return { name: text.slice(0, comma).trim(), address: text.slice(comma + 1).trim() };
   const address = text.match(/^(.+?)\s+(?:at\s+)?(\d+[a-z-]*\s+.+)$/i);
   return address ? { name: address[1].trim(), address: address[2].trim() } : { name: text, address: "" };
@@ -85,17 +91,53 @@ function hasDoorNumber(address: string): boolean {
 }
 /** Street words after `addressKey`. A leading "st" is usually Saint. */
 const STREET_NAME = /\b(?:ave|rd|blvd|dr|ln|pl|pkwy|broadway|bowery)\b| st\b/;
+const ENDS_IN_STREET = new RegExp(`(?:${STREET_NAME.source})$`);
+
+/**
+ * Whether text gives a street or an address such as 10 Union Square. A number at the end can be part of
+ * a place, as in Terminal 4, and 2nd floor isn't a street. A street usually follows "on", but not in "on Roosevelt Island".
+ */
+function namesAddress(text: string): boolean {
+  return /\d\w*\s+(?!floor\b)\w|\d(?:st|nd|rd|th)\b(?!\s+floor\b)|^on\s+(?!the\b|.*\bisland\b)/i.test(text)
+    || STREET_NAME.test(addressKey(text));
+}
+
+/** Whether the listed address starts with this address or, without a door number, includes this street. */
+function isListedAt(candidate: Pick<NearbyPlaceCandidate, "vicinity" | "formatted_address">, address: string): boolean {
+  const expected = addressKey(address).replace(/^(?:at|on) /, "");
+  return [candidate.vicinity, candidate.formatted_address].some(listed => {
+    const actual = ` ${addressKey(listed || "")} `;
+    return hasDoorNumber(expected) ? actual.startsWith(` ${expected} `) : actual.includes(` ${expected} `);
+  });
+}
 
 export function lastMetersAddressMatches(candidate: Pick<NearbyPlaceCandidate, "vicinity" | "formatted_address">, explicitAddress: string): boolean {
-  if (!explicitAddress) return true;
-  const expected = addressKey(explicitAddress);
-  const numbered = hasDoorNumber(explicitAddress);
   // Listed addresses often leave out an area such as Tribeca, so it rules nothing out.
-  if (!numbered && !STREET_NAME.test(expected)) return true;
-  return [candidate.vicinity, candidate.formatted_address].some(address => {
-    const actual = ` ${addressKey(address || "")} `;
-    return numbered ? actual.startsWith(` ${expected} `) : actual.includes(` ${expected} `);
-  });
+  const isArea = !hasDoorNumber(explicitAddress) && !STREET_NAME.test(addressKey(explicitAddress));
+  return isArea || isListedAt(candidate, explicitAddress);
+}
+
+/** What a listed name leaves out of the requested name, such as "on nassau street" for Starbucks. */
+function leftOut(listedName: string | undefined, requestedName: string): string {
+  const listed = `${normalize(listedName || "")} `, requested = `${normalize(requestedName)} `;
+  if (!` ${requested}`.includes(` ${listed}`)) return "";
+  // After other words, the listed name can be the street itself, as in Starbucks on Chambers Street.
+  if (!requested.startsWith(listed)) return requested.trim();
+  // "Station", and what a place is near, aren't part of its address.
+  return requested.slice(listed.length).replace(/^(?:subway )?station /, "")
+    .replace(/(?:^| )(?:near|next to|by|off|inside|across|around|between) .*?(?= (?:at|on) |$)/g, "").trim();
+}
+
+/**
+ * Unless a door number follows the name, the text before the comma can give an address or street, as in Starbucks on
+ * Nassau Street, New York. If the listed name leaves it out, the listed address must have it. A listed name can also be
+ * just the street, such as a station for Broadway Starbucks, or Nassau for Nassau Street Starbucks.
+ */
+function fitsBeforeComma(candidate: NearbyPlaceCandidate, { name, address }: { name: string; address: string }): boolean {
+  const rest = leftOut(candidate.name, name);
+  if (!rest || !address || hasDoorNumber(address)) return true;
+  const isStreet = [candidate.name, `${candidate.name} ${rest.split(" ")[0]}`].some(text => ENDS_IN_STREET.test(addressKey(text || "")));
+  return (!isStreet && !namesAddress(rest)) || isListedAt(candidate, `${rest}, ${address}`);
 }
 
 export function hasValidLastMetersPlaceCoordinates(candidate: NearbyPlaceCandidate): boolean {
@@ -109,6 +151,7 @@ export function rankLastMetersDestinationCandidates(candidates: NearbyPlaceCandi
   const parts = splitLastMetersDestinationQuery(query);
   return selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
     !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate) && lastMetersAddressMatches(candidate, parts.address)
+    && fitsBeforeComma(candidate, parts)
     && (parts.name ? lastMetersNameMatch(candidate, parts.name).relevant : hasDoorNumber(parts.address))), origin, LAST_METERS_DESTINATION_RADIUS_METERS)
     .sort((a, b) => NAME_ORDER[lastMetersNameMatch(a, parts.name).category] - NAME_ORDER[lastMetersNameMatch(b, parts.name).category]
       || a.distanceMeters - b.distanceMeters || a.place_id!.localeCompare(b.place_id!, "en"));
