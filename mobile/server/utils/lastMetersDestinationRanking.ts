@@ -94,18 +94,49 @@ export function hasValidLastMetersPlaceCoordinates(candidate: NearbyPlaceCandida
     && typeof point.lng === "number" && Number.isFinite(point.lng) && Math.abs(point.lng) <= 180;
 }
 
+type ListedPlace = Pick<NearbyPlaceCandidate, "name" | "vicinity" | "formatted_address">;
+/** After `addressKey`, starts with a door number, as in 40 main st and 40 st marks pl. The 34 in 34 st new york is not one. */
+const NUMBERED_ADDRESS = /^\d+[a-z]? (?:(?!(?:st|ave|rd|blvd|dr|ln|ct|pl|pkwy)\b)|st [a-z].* (?:st|ave|rd|blvd|dr|ln|ct|pl|pkwy)\b)/;
+/** After `addressKey`, a street. Tribeca and Court Square are areas, and a leading st is usually Saint. */
+const STREET_ADDRESS = /\b(?:ave|rd|blvd|dr|ln|pl|pkwy|broadway|bowery)\b| st\b/;
+
+/**
+ * 7-Eleven on 34th Street looks like one address. It's a name and an address only if an eligible place has both.
+ * A short name is enough with a door number, unless the name looks like an address too. Without a door number,
+ * the full name must come before a comma, "at" or "on", so 99 Bowery at Delancey Street never means Bowery station.
+ */
+function listedNameAndAddress(text: string, eligible: ListedPlace[]): { name: string; address: string } | undefined {
+  const whole = splitLastMetersDestinationQuery(text);
+  // An address that matches the whole request comes first. Trying every split of a long request is slow.
+  if (whole.name || text.length > 120 || eligible.some(place => lastMetersAddressMatches(place, whole.address))) return undefined;
+  for (const match of text.matchAll(/\s*,\s*|\s+(?:at|on)\s+|\s+(?=\d)/gi)) {
+    const name = text.slice(0, match.index), address = text.slice(match.index + match[0].length);
+    const key = addressKey(address), numbered = NUMBERED_ADDRESS.test(key);
+    if (!numbered && !(match[0].trim() && STREET_ADDRESS.test(key))) continue;
+    const shortName = numbered && !!splitLastMetersDestinationQuery(name).name;
+    if (eligible.some(place => {
+      const { category, relevant } = lastMetersNameMatch(place, name);
+      return (shortName ? relevant : category === "exact" || category === "strong") && lastMetersAddressMatches(place, address);
+    })) return { name, address };
+  }
+  return undefined;
+}
+
 /** A listed business's full name is never split, so the number in Pod 51 Hotel isn't read as an address. */
-function destinationParts(query: string, candidates: { name?: string }[]): { name: string; address: string } {
+function destinationParts(query: string, candidates: { name?: string }[], eligible: ListedPlace[]): { name: string; address: string } {
   const name = normalizeNearbyPlaceQuery(query);
   const compact = (text = "") => normalize(text).replace(/ /g, "");
   return candidates.some(candidate => compact(candidate.name) === compact(name))
     ? { name, address: "" }
-    : splitLastMetersDestinationQuery(query);
+    : listedNameAndAddress(name, eligible) ?? splitLastMetersDestinationQuery(query);
 }
 
 /** Pure opt-in ranking; Google retrieval and the shared distance selector are unchanged. */
 export function rankLastMetersDestinationCandidates(candidates: NearbyPlaceCandidate[], origin: { lat: number; lng: number }, query: string): NearbyPlaceSelection[] {
-  const parts = destinationParts(query, candidates);
+  // A closed or distant place must not split the request, or another place on its street could be chosen instead.
+  const eligible = selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
+    !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate)), origin, LAST_METERS_DESTINATION_RADIUS_METERS);
+  const parts = destinationParts(query, candidates, eligible);
   return selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
     !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate) && lastMetersAddressMatches(candidate, parts.address)
     && (parts.name ? lastMetersNameMatch(candidate, parts.name).relevant : !!parts.address)), origin, LAST_METERS_DESTINATION_RADIUS_METERS)
@@ -120,7 +151,8 @@ export function ambiguousLastMetersBranches(
   query: string,
   gpsAccuracyMeters?: number,
 ): PlaceCandidateLog[] {
-  const parts = destinationParts(query, candidates);
+  const eligible = candidates.filter(candidate => candidate.relevant).map(({ name, address }) => ({ name, vicinity: address }));
+  const parts = destinationParts(query, candidates, eligible);
   const selectedGrade = lastMetersNameMatch({ name: selected.placeName, types: selected.types }, parts.name).category;
   const accuracy = typeof gpsAccuracyMeters === "number" && Number.isFinite(gpsAccuracyMeters) && gpsAccuracyMeters >= 0 ? gpsAccuracyMeters : 20;
   // Canonicalize here rather than changing the public same-address helper for all callers.
