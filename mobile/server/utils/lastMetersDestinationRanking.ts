@@ -105,10 +105,21 @@ function destinationParts(query: string, candidates: { name?: string }[]): { nam
     : splitLastMetersDestinationQuery(query);
 }
 
-/** The places to rank. A closed or distant place can't be chosen, so its name must not change how the request is read. */
-export function lastMetersPlacesToRank(candidates: NearbyPlaceCandidate[], origin: { lat: number; lng: number }): NearbyPlaceSelection[] {
-  return selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
+/** After `addressKey`, starts with a door number. In 2nd st and 116 st, the number is part of the street's name. */
+const DOOR_NUMBER = /^\d+[a-z]? (?!(?:st|ave|rd|blvd|dr|ln|ct|pl|pkwy)$)/;
+
+/**
+ * The places to rank. A closed or distant place can't be chosen, so its name must not change how the request is read.
+ * Places that match the name and address in the request come first. A building named 642 9th Ave can be on another
+ * street, so it must not replace a place at 642 9th Ave.
+ */
+export function lastMetersPlacesToRank(candidates: NearbyPlaceCandidate[], origin: { lat: number; lng: number }, query: string): NearbyPlaceSelection[] {
+  const eligible = selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
     !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate)), origin, LAST_METERS_DESTINATION_RADIUS_METERS);
+  const { name, address } = splitLastMetersDestinationQuery(query);
+  const matches = eligible.filter(place => lastMetersAddressMatches(place, address)
+    && (name ? lastMetersNameMatch(place, name).relevant : DOOR_NUMBER.test(addressKey(address))));
+  return matches.length > 0 ? matches : eligible;
 }
 
 /** Pure opt-in ranking; Google retrieval and the shared distance selector are unchanged. */

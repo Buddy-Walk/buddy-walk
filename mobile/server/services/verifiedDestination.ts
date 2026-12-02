@@ -143,7 +143,7 @@ export async function getVerifiedNearbyDestination(
   const hybrid = options?.ranking === "last-meters-hybrid";
   // Last Meters doesn't rank every result, but the log lists them all.
   const results = candidates;
-  if (hybrid) candidates = lastMetersPlacesToRank(results, { lat, lng });
+  if (hybrid) candidates = lastMetersPlacesToRank(results, { lat, lng }, nearbyQuery);
   if (hybrid) {
     ranked = rankLastMetersDestinationCandidates(candidates, { lat, lng }, nearbyQuery);
     nearbyPlace = ranked[0];
