@@ -15,7 +15,7 @@ import type {
   PlaceCandidateLog,
 } from "../utils/nearbyPlaces";
 import { getGoogleMapsApiKey, type LatLng } from "./googleMaps";
-import { hasValidLastMetersPlaceCoordinates, LAST_METERS_DESTINATION_RADIUS_METERS, rankLastMetersDestinationCandidates } from "../utils/lastMetersDestinationRanking";
+import { hasValidLastMetersPlaceCoordinates, LAST_METERS_DESTINATION_RADIUS_METERS, lastMetersPlacesToRank, rankLastMetersDestinationCandidates } from "../utils/lastMetersDestinationRanking";
 
 export interface VerifiedNearbyDestination {
   placeId: string;
@@ -141,15 +141,18 @@ export async function getVerifiedNearbyDestination(
   // Leave the existing fallback trigger and all Google request parameters above intact.
   // Only Last Meters opts into the new selection; shared walking/Question callers do not.
   const hybrid = options?.ranking === "last-meters-hybrid";
+  // Last Meters doesn't rank every result, but the log lists them all.
+  const results = candidates;
+  if (hybrid) candidates = lastMetersPlacesToRank(results, { lat, lng });
   if (hybrid) {
     ranked = rankLastMetersDestinationCandidates(candidates, { lat, lng }, nearbyQuery);
     nearbyPlace = ranked[0];
   }
   const placeCandidates = summarizePlaceCandidates(
-    hybrid ? candidates.filter(hasValidLastMetersPlaceCoordinates) : candidates,
+    hybrid ? results.filter(hasValidLastMetersPlaceCoordinates) : results,
     { lat, lng },
     nearbyQuery,
-    hybrid ? candidates.length : 8,
+    hybrid ? results.length : 8,
   );
   if (hybrid) {
     const eligibleIds = new Set(ranked.map(candidate => candidate.place_id));
@@ -183,7 +186,7 @@ export async function getVerifiedNearbyDestination(
     location: { lat: placeLocation.lat, lng: placeLocation.lng },
     distanceMeters: nearbyPlace.distanceMeters,
     candidateSummary:
-      `Searches: ${searchesUsed.join(" + ")}; ${candidates.length} raw results\n` +
+      `Searches: ${searchesUsed.join(" + ")}; ${results.length} raw results\n` +
       describeNearbyPlaceCandidates(ranked),
     placeCandidates,
     placesSearches: searchesUsed,
