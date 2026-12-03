@@ -299,6 +299,33 @@ test("summarizePlaceCandidates logs kept and rejected results nearest first", ()
   assert.ok(summary[0].distanceMeters < summary[1].distanceMeters);
 });
 
+test("signTextMatchesPlaceName never joins numbers or matches part of one", () => {
+  for (const [sign, name] of [
+    ["PIER 25", "Pier 2"],
+    ["PIER 25 OPEN 2PM", "Pier 2"],
+    ["STUDIO 54", "Studio 5"],
+    ["125TH STREET STATION", "25th Street Station"],
+    ["PIER 2 5PM", "Pier 25"],
+    ["OPEN 9-5 PIER 2 5:25PM", "Pier 25"],
+    ["TERMINAL 4 5", "Terminal 45 JFK"],
+    ["GATE 2A 5PM", "Gate 2-5"],
+  ]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), false, `${sign} is not ${name}`);
+  }
+  // A right sign is rejected too when only one side joins its numbers.
+  assert.equal(signTextMatchesPlaceName("9/11 MEMORIAL", "911 Memorial"), false);
+  // Spelling and other spacing can still differ, and other numbers on the sign don't matter.
+  for (const [sign, name] of [
+    ["PEIR25", "Pier 25"],
+    ["7ELEVN", "7-Eleven"],
+    ["PIER 25 24 HOURS", "Pier 25"],
+    ["9/11 MEMORIAL", "9/11 Memorial"],
+    ["SWEET GREEN", "sweetgreen"],
+  ]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), true, `${sign} names ${name}`);
+  }
+});
+
 test("signTextMatchesPlaceName confirms only signs that name the destination", () => {
   assert.equal(signTextMatchesPlaceName("DUNKIN'\nOPEN 24 HOURS", "Dunkin'"), true);
   assert.equal(signTextMatchesPlaceName("AUNTIE ANNE'S | PRETZELS", "Auntie Anne's"), true);
