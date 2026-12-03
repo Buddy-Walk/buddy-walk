@@ -530,18 +530,18 @@ test("matchPanoramaHeadings keeps to the map pin when neither backup confirms th
 /** About 20 meters north of the user, far enough that an unmatched current view may be the camera. */
 const OFFSET_CAMERA = { lat: USER.lat + 20 / 111_320, lng: USER.lng };
 
-test("matching keeps an unmatched current view when the camera is already at the capture", async t => {
+test("matching tries a nearby panorama when a clear photo misses the camera at the capture", async t => {
   const { result, prompts, audits, saved } = await match(t, world({
     panoramaDates: ["2025-01", "2025-02"],
     vision: { currentView: ["NOT_VISIBLE", "90"], destination: ["0", "0"], reference: ["NOT_VISIBLE"], signText: ["NO_TEXT"] },
   }));
   assert.equal(result.kind, "ok");
   if (result.kind !== "ok") return;
-  assert.equal(result.value.comparison.panoramaMatchedHeading, null);
+  assert.equal(result.value.comparison.panoramaMatchedHeading, 90);
   const row = await saved();
-  assert.equal(row.panoId, "pano-1");
-  assert.equal(prompts.filter(prompt => prompt === "currentView").length, 1);
-  assert.equal(audits.some(audit => audit.status === "current_view_not_matched"), false);
+  assert.equal(row.panoId, "pano-2");
+  assert.deepEqual(prompts.filter(prompt => prompt === "currentView"), ["currentView", "currentView"]);
+  assert.deepEqual(audits.filter(audit => audit.status === "current_view_not_matched").map(audit => audit.panoId), ["pano-1"]);
 });
 
 test("matching tries a closer panorama when the photo misses a distant camera", async t => {
