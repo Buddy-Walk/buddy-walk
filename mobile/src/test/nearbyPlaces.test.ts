@@ -310,6 +310,31 @@ function hybridPlace(place_id: string, name: string, meters: number, vicinity = 
   return { place_id, name, vicinity, types: ["store"], geometry: { location: { lat: hybridOrigin.lat + meters / 6_371_000 * 180 / Math.PI, lng: hybridOrigin.lng } }, ...extra };
 }
 
+test("Last Meters rejects a name that leaves out the number", () => {
+  for (const [query, name] of [
+    ["7 World Trade Center", "World Trade Center"], ["7 World Trade Center lobby", "World Trade Center"],
+    ["310 Bowery", "Bowery"], ["38-01 Broadway", "Broadway"], ["Terminal 4", "Terminal"], ["Studio 54", "Studio"],
+    ["7-Eleven 34", "7-Eleven"], ["One World Trade Center", "World Trade Center"],
+  ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
+  for (const number of ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]) {
+    assert.equal(lastMetersNameMatch({ name: "Terminal" }, `Terminal ${number}`).relevant, false, number);
+  }
+  // A number with other words can say where the place is, such as Terminal 4.
+  for (const [query, name] of [
+    ["Shake Shack Terminal 4", "Shake Shack"], ["Terminal 4 Shake Shack", "Shake Shack"],
+    ["Shake Shack Terminal Four", "Shake Shack"], ["Starbucks Pier 17", "Starbucks"], ["Starbucks 34th", "Starbucks"],
+    ["24 hour Walgreens", "Walgreens"], ["7 World Trade Center Starbucks", "Starbucks"],
+    // The first part is "Pier 17", not "Pier 1" and then "7".
+    ["Pier 17 Pier 1", "Pier 1"],
+  ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "partial", relevant: true }, `${query} is ${name}`);
+  // The name can still have a number that the request leaves out.
+  assert.deepEqual(lastMetersNameMatch({ name: "7 World Trade Center" }, "World Trade Center"), { category: "partial", relevant: true });
+  // If Google returns only World Trade Center, nothing matches.
+  assert.deepEqual(rankLastMetersDestinationCandidates([
+    hybridPlace("no-number", "World Trade Center", 50),
+  ], hybridOrigin, "7 World Trade Center"), []);
+});
+
 test("Last Meters name grades distinguish exact, strong, subsidiary and irrelevant evidence", () => {
   for (const [query, name, category] of [
     ["Target", "Target", "exact"], ["Natura Bissé", "Natura Bisse", "exact"],
@@ -355,11 +380,11 @@ test("Last Meters matches a one-digit number in the request with the same number
     ["7 World Trade Center", "One World Trade Center"], ["2 Boots Pizza", "Two Bros Pizza"], ["1 World", "One Worldwide Plaza"],
     ["Cafe 1", "Capital One Café"], ["1 World Trade Center", "One World"], ["1", "One World Trade Center"],
   ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
-  // The right place wins over a nearer one without the number.
+  // A nearer place without the number doesn't match.
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("no-number", "World Trade Center", 50), hybridPlace("right", "One World Trade Center", 120),
   ], hybridOrigin, "1 World Trade Center");
-  assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right", "no-number"]);
+  assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right"]);
 });
 
 test("Last Meters orders comparable names by distance and keeps separate same-address identities", () => {
