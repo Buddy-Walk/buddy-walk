@@ -120,18 +120,24 @@ export function editDistance(a: string, b: string): number {
 /**
  * Tolerates spacing and small spelling slips ("Fitter man hall" for
  * "Fiterman Hall", "sweet green" for "Sweetgreen"). Short queries must match
- * exactly so "CVS" can never fuzzy-match "UPS".
+ * exactly so "CVS" can never fuzzy-match "UPS". Numbers must be the same too:
+ * "Pier 26" is a different place from "Pier 25", not a misspelling of it.
  */
 function fuzzyNameMatch(normalizedQuery: string, normalizedName: string): boolean {
   const query = normalizedQuery.replace(/ /g, "");
   const name = normalizedName.replace(/ /g, "");
   if (query.length < 5 || name.length < 4) return false;
-  if (name.includes(query)) return true;
   const allowed = query.length >= 10 ? 2 : 1;
+  const numbers = (text: string) => text.match(/\d+/g)?.join(" ");
+  // "#" marks each digit that continues a number. A part can't start with one
+  // or end just before one, so "Pier 2" isn't found inside "Pier 25".
+  const marked = normalizedName.replace(/(?<=\d)\d/g, "#").replace(/ /g, "");
   for (let length = query.length - allowed; length <= query.length + allowed; length++) {
     if (length < 4 || length > name.length) continue;
     for (let start = 0; start + length <= name.length; start++) {
-      if (editDistance(query, name.slice(start, start + length)) <= allowed) return true;
+      if (marked[start] === "#" || marked[start + length] === "#") continue;
+      const part = name.slice(start, start + length);
+      if (numbers(part) === numbers(query) && editDistance(query, part) <= allowed) return true;
     }
   }
   return false;
