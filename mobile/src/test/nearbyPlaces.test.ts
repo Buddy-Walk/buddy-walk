@@ -79,6 +79,48 @@ test("isNearbyPlaceCandidateRelevant rejects fuzzy brand substitutions", () => {
   );
 });
 
+test("isNearbyPlaceCandidateRelevant rejects a name that leaves out the number", () => {
+  for (const [query, name] of [
+    ["7 World Trade Center", "World Trade Center"],
+    ["7 World Trade Center lobby", "World Trade Center"],
+    ["75 Chambers Street", "Chambers St"],
+    ["38-01 Broadway", "Broadway"],
+    ["Terminal 4", "Terminal"],
+    ["Studio 54", "Studio"],
+    ["7-Eleven 34", "7-Eleven"],
+    ["One World Trade Center", "World Trade Center"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), false, `${query} is not ${name}`);
+  }
+  for (const number of ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name: "Terminal" }, `Terminal ${number}`), false, number);
+  }
+  // A number with other words can say where the place is, such as Terminal 4.
+  for (const [query, name] of [
+    ["Shake Shack Terminal 4", "Shake Shack"],
+    ["Terminal 4 Shake Shack", "Shake Shack"],
+    ["Shake Shack Terminal Four", "Shake Shack"],
+    ["Starbucks Pier 17", "Starbucks"],
+    ["Starbucks 34th", "Starbucks"],
+    ["24 hour Walgreens", "Walgreens"],
+    ["Joe's Pizza 7 Carmine Street", "Joe's Pizza"],
+    ["7 World Trade Center Starbucks", "Starbucks"],
+    // The first part is "Pier 17", not "Pier 1" and then "7".
+    ["Pier 17 Pier 1", "Pier 1"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), true, `${query} is ${name}`);
+  }
+  // The name can still have a number that the request leaves out.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "7 World Trade Center" }, "World Trade Center"), true);
+  // "Sixpoint" has no number, so its result doesn't change.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "Point" }, "Sixpoint"), true);
+  // A place can still match by its door number.
+  assert.equal(
+    isNearbyPlaceCandidateRelevant({ name: "Hudson Yards", vicinity: "30 Hudson Yards" }, "30 Hudson Yards"),
+    true
+  );
+});
+
 test("selectNearbyPlaceCandidate chooses the nearest valid result", () => {
   const selected = selectNearbyPlaceCandidate(
     [
@@ -227,6 +269,19 @@ test("isNearbyPlaceCandidateRelevant tolerates spacing and small misspellings", 
   assert.equal(isNearbyPlaceCandidateRelevant({ name: "UPS", types: ["store"] }, "CVS"), false);
 });
 
+test("isNearbyPlaceCandidateRelevant never treats a different number as a misspelling", () => {
+  for (const [query, name] of [
+    ["Pier 25", "Pier 26"],
+    ["25 St Staton", "125 St Station"],
+    ["Pier 1 Gate 12", "Pier 11 Gate 2"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), false, `${query} is not ${name}`);
+  }
+  // Spelling and spacing can still differ when the numbers are the same.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "Pier 25 Playground" }, "Pier 25 Playgroud"), true);
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "9/11 Memorial & Museum" }, "911 Memorial"), true);
+});
+
 test("isNearbyPlaceCandidateRelevant accepts an acronym of the place name", () => {
   assert.equal(
     isNearbyPlaceCandidateRelevant(
@@ -239,6 +294,34 @@ test("isNearbyPlaceCandidateRelevant accepts an acronym of the place name", () =
     isNearbyPlaceCandidateRelevant({ name: "Brooklyn Museum", types: ["museum"] }, "bmcc"),
     false
   );
+});
+
+test("isNearbyPlaceCandidateRelevant compares whole numbers, including one-digit numbers", () => {
+  for (const [query, name] of [
+    ["Pier 1", "Pier 17"],
+    ["Pier 25", "Pier 2"],
+    ["25th Street Station", "125th Street Station"],
+    ["Terminal 4", "Terminal 5"],
+    ["Terminal 4 Gate 1", "Terminal 4 Gate 12"],
+    ["Terminal 4", "Grand Central Terminal"],
+    ["7 World Trade Center", "One World Trade Center"],
+    ["1", "One World Trade Center"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), false, `${query} is not ${name}`);
+  }
+  // A one-digit number in the request can be a word in the name.
+  for (const [query, name] of [
+    ["5 Guys", "Five Guys"],
+    ["1 World Trade Center", "One World Trade Center"],
+    ["Terminal 4 JFK", "JFK Airport Terminal 4"],
+    ["Pier 25", "Pier 25 Playground"],
+    ["Pier 25 Playground", "Pier 25"],
+    ["7-Eleven 34th Street", "7-Eleven"],
+  ]) {
+    assert.equal(isNearbyPlaceCandidateRelevant({ name }, query), true, `${query} is ${name}`);
+  }
+  // A one-digit number still can't match a door number.
+  assert.equal(isNearbyPlaceCandidateRelevant({ name: "Cafe", vicinity: "4 Main St" }, "Terminal 4"), false);
 });
 
 test("mergeNearbyPlaceCandidates records every search that returned a place", () => {
@@ -286,6 +369,33 @@ test("summarizePlaceCandidates logs kept and rejected results nearest first", ()
   assert.ok(summary[0].distanceMeters < summary[1].distanceMeters);
 });
 
+test("signTextMatchesPlaceName never joins numbers or matches part of one", () => {
+  for (const [sign, name] of [
+    ["PIER 25", "Pier 2"],
+    ["PIER 25 OPEN 2PM", "Pier 2"],
+    ["STUDIO 54", "Studio 5"],
+    ["125TH STREET STATION", "25th Street Station"],
+    ["PIER 2 5PM", "Pier 25"],
+    ["OPEN 9-5 PIER 2 5:25PM", "Pier 25"],
+    ["TERMINAL 4 5", "Terminal 45 JFK"],
+    ["GATE 2A 5PM", "Gate 2-5"],
+  ]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), false, `${sign} is not ${name}`);
+  }
+  // A right sign is rejected too when only one side joins its numbers.
+  assert.equal(signTextMatchesPlaceName("9/11 MEMORIAL", "911 Memorial"), false);
+  // Spelling and other spacing can still differ, and other numbers on the sign don't matter.
+  for (const [sign, name] of [
+    ["PEIR25", "Pier 25"],
+    ["7ELEVN", "7-Eleven"],
+    ["PIER 25 24 HOURS", "Pier 25"],
+    ["9/11 MEMORIAL", "9/11 Memorial"],
+    ["SWEET GREEN", "sweetgreen"],
+  ]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), true, `${sign} names ${name}`);
+  }
+});
+
 test("signTextMatchesPlaceName confirms only signs that name the destination", () => {
   assert.equal(signTextMatchesPlaceName("DUNKIN'\nOPEN 24 HOURS", "Dunkin'"), true);
   assert.equal(signTextMatchesPlaceName("AUNTIE ANNE'S | PRETZELS", "Auntie Anne's"), true);
@@ -294,6 +404,23 @@ test("signTextMatchesPlaceName confirms only signs that name the destination", (
   assert.equal(signTextMatchesPlaceName("CITIZENS BANK", "Citi"), false);
   assert.equal(signTextMatchesPlaceName("PIZZA", "Frank's Pizza"), false);
   assert.equal(signTextMatchesPlaceName("NO_TEXT", "Subway"), false);
+});
+
+test("signTextMatchesPlaceName never treats a different number as a misspelling", () => {
+  for (const [sign, name] of [["PIER 26", "Pier 25"], ["STUDIO 55", "Studio 54"], ["PIER 2", "Pier 25"]]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), false, `${sign} is not ${name}`);
+  }
+  // Spelling can still differ, and other numbers on the sign don't matter.
+  for (const [sign, name] of [
+    ["FITTER MAN HALL", "Fiterman Hall"],
+    ["PIER 25 PLAYGROUD", "Pier 25 Playground"],
+    ["PEIR 25 24 HOURS", "Pier 25"],
+    ["DUNKIN' OPEN 24 HOURS", "Dunkin'"],
+    ["DUNKN' OPEN 24 HOURS", "Dunkin'"],
+    ["DUNKN'\nOPEN 24 HOURS", "Dunkin'"],
+  ]) {
+    assert.equal(signTextMatchesPlaceName(sign, name), true, `${sign} names ${name}`);
+  }
 });
 
 test("candidatesAtOtherAddresses drops listings at the same street address, ignoring case and punctuation", () => {
@@ -310,11 +437,37 @@ function hybridPlace(place_id: string, name: string, meters: number, vicinity = 
   return { place_id, name, vicinity, types: ["store"], geometry: { location: { lat: hybridOrigin.lat + meters / 6_371_000 * 180 / Math.PI, lng: hybridOrigin.lng } }, ...extra };
 }
 
+test("Last Meters rejects a name that leaves out the number", () => {
+  for (const [query, name] of [
+    ["7 World Trade Center", "World Trade Center"], ["7 World Trade Center lobby", "World Trade Center"],
+    ["310 Bowery", "Bowery"], ["38-01 Broadway", "Broadway"], ["Terminal 4", "Terminal"], ["Studio 54", "Studio"],
+    ["7-Eleven 34", "7-Eleven"], ["One World Trade Center", "World Trade Center"],
+  ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
+  for (const number of ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]) {
+    assert.equal(lastMetersNameMatch({ name: "Terminal" }, `Terminal ${number}`).relevant, false, number);
+  }
+  // A number with other words can say where the place is, such as Terminal 4.
+  for (const [query, name] of [
+    ["Shake Shack Terminal 4", "Shake Shack"], ["Terminal 4 Shake Shack", "Shake Shack"],
+    ["Shake Shack Terminal Four", "Shake Shack"], ["Starbucks Pier 17", "Starbucks"], ["Starbucks 34th", "Starbucks"],
+    ["24 hour Walgreens", "Walgreens"], ["7 World Trade Center Starbucks", "Starbucks"],
+    // The first part is "Pier 17", not "Pier 1" and then "7".
+    ["Pier 17 Pier 1", "Pier 1"],
+  ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "partial", relevant: true }, `${query} is ${name}`);
+  // The name can still have a number that the request leaves out.
+  assert.deepEqual(lastMetersNameMatch({ name: "7 World Trade Center" }, "World Trade Center"), { category: "partial", relevant: true });
+  // If Google returns only World Trade Center, nothing matches.
+  assert.deepEqual(rankLastMetersDestinationCandidates([
+    hybridPlace("no-number", "World Trade Center", 50),
+  ], hybridOrigin, "7 World Trade Center"), []);
+});
+
 test("Last Meters name grades distinguish exact, strong, subsidiary and irrelevant evidence", () => {
   for (const [query, name, category] of [
     ["Target", "Target", "exact"], ["Natura Bissé", "Natura Bisse", "exact"],
     ["Sweet Green", "Sweetgreen", "strong"], ["Target", "Target Inc.", "strong"],
     ["BMCC", "Borough of Manhattan Community College", "strong"],
+    ["Barnes and Noble", "Barnes & Noble", "exact"], ["Ben & Jerry's", "Ben and Jerry's", "exact"], ["H and M", "H&M Kids", "partial"],
     ["Target", "Target Mobile", "partial"], ["Fitter man hall", "BMCC Fiterman Hall", "partial"],
   ] as const) assert.deepEqual(lastMetersNameMatch({ name }, query), { category, relevant: true });
   for (const [query, name] of [["Citi", "Citizens Bank"], ["CVS", "UPS"], ["Target", "Other Store"]]) {
@@ -323,12 +476,43 @@ test("Last Meters name grades distinguish exact, strong, subsidiary and irreleva
   assert.deepEqual(lastMetersNameMatch({ name: "CVS", types: ["pharmacy"] }, "pharmacy"), { category: "weak", relevant: true });
 });
 
+test("Last Meters never treats a different number in a name as a typo", () => {
+  for (const [query, name] of [["Pier 25", "Pier 26"], ["PS 234", "PS 284"], ["Terminal 4 Entrance", "Terminal 5 Entrance"]]) {
+    assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
+  }
+  // Spelling can still differ when the number is the same.
+  assert.deepEqual(lastMetersNameMatch({ name: "Pier 25 Playground" }, "Pier 25 Playgroud"), { category: "strong", relevant: true });
+});
+
 test("Last Meters exact business wins over nearer subsidiaries without merging their IDs", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("mobile", "Target Mobile", 15), hybridPlace("grocery", "Target Grocery", 18), hybridPlace("main", "Target", 25),
   ], hybridOrigin, "Target");
   assert.deepEqual(ranked.map(candidate => candidate.place_id), ["main", "mobile", "grocery"]);
   assert.equal(rankLastMetersDestinationCandidates(ranked, hybridOrigin, "Target Mobile")[0].place_id, "mobile");
+});
+
+test("Last Meters matches a one-digit number in the request with the same number as a word in the name", () => {
+  for (const [query, name, category] of [
+    ["5 Guys", "Five Guys", "strong"], ["1 World Trade Center", "One World Trade Center", "strong"],
+    ["1 World Observatory", "One World Observatory", "strong"], ["2 Bros Pizza", "Two Bros Pizza", "strong"],
+    ["4 Seasons Hotel", "Four Seasons Hotel New York Downtown", "partial"],
+    ["5 Guys Terminal 4", "Five Guys Terminal 4", "strong"], ["5 Guys Terminal Four", "Five Guys Terminal Four", "strong"],
+  ] as const) assert.deepEqual(lastMetersNameMatch({ name }, query), { category, relevant: true }, `${query} is ${name}`);
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  words.forEach((word, number) => words.forEach((_, digit) => {
+    assert.equal(lastMetersNameMatch({ name: `Pier ${word}` }, `Pier ${digit}`).relevant, digit === number, `Pier ${digit} and Pier ${word}`);
+  }));
+  // The rest must be the same words in the same order, with nothing left out. A number alone is not enough.
+  for (const [query, name] of [
+    ["7 World Trade Center", "One World Trade Center"], ["2 Boots Pizza", "Two Bros Pizza"], ["1 World", "One Worldwide Plaza"],
+    ["Cafe 1", "Capital One Café"], ["1 World Trade Center", "One World"], ["1", "One World Trade Center"],
+  ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
+  // A nearer place without the number doesn't match.
+  const ranked = rankLastMetersDestinationCandidates([
+    hybridPlace("no-number", "World Trade Center", 50), hybridPlace("right", "One World Trade Center", 120),
+  ], hybridOrigin, "1 World Trade Center");
+  assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right"]);
 });
 
 test("Last Meters orders comparable names by distance and keeps separate same-address identities", () => {
@@ -358,6 +542,18 @@ test("Last Meters does not discard an explicit unit number", () => {
     hybridPlace("unit2", "Target", 60, "255 Greenwich St #2"),
   ], hybridOrigin, "Target, 255 Greenwich Street Unit 2");
   assert.deepEqual(ranked.map(candidate => candidate.place_id), ["unit2"]);
+});
+
+test("Last Meters matches spoken street words to Google's short forms", () => {
+  for (const [query, vicinity] of [
+    ["Macy's, 151 West 34th Street", "151 W 34th St, New York"],
+    ["Macy's, 767 Fifth Avenue", "767 5th Ave, New York"],
+    ["20 East Second Street", "20 E 2nd St, New York"],
+    ["Macy's, 40 Saint Marks Place", "40 St. Marks Pl, New York"],
+  ]) {
+    const ranked = rankLastMetersDestinationCandidates([hybridPlace("right", "Macy's", 30, vicinity)], hybridOrigin, query);
+    assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right"], query);
+  }
 });
 
 test("Last Meters keeps the 500 m filter local and rejects closed, invalid and missing-ID candidates", () => {

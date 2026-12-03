@@ -18,7 +18,6 @@ import {
 import { normalizeNearbyPlaceQuery, signTextMatchesPlaceName } from "../utils/nearbyPlaces";
 import { outdoorPanoramaRejection } from "../utils/outdoorPanorama";
 import type { LastMetersRequestInput } from "../utils/lastMetersReplay";
-import { distanceBetween } from "../../src/utils/lastMetersSafety";
 import { calculateHeading, getGoogleMapsApiKey, type LatLng } from "./googleMaps";
 import { getOpenAIClient } from "./openAIClient";
 import {
@@ -44,11 +43,6 @@ import { LastMetersEntranceAssessment } from "./lastMetersEntranceAssessment";
 
 /** Matching tries at most this many panoramas at the user's position. */
 const MAX_PANORAMAS = 3;
-/**
- * A camera this far from the capture is a different viewpoint. An unmatched
- * current view may be the camera, not the photo, so matching may move on.
- */
-const CURRENT_VIEW_RETRY_CAMERA_METERS = 10;
 
 type Panorama = Awaited<ReturnType<typeof processPanoramaTiles>>;
 type HeadingComparison = ReturnType<typeof compareCompassAndPanoramaHeadings>;
@@ -186,7 +180,7 @@ export async function matchPanoramaHeadings(
       const matched = await matchOnePanorama(trial, input, panorama, assessment, attempt > 1);
       if (expired()) return budgetExit(assessment);
       if (matched.kind !== "destination_not_found") {
-        if (shouldTryAnotherPanoramaForUnmatchedCurrentView(matched, input, panorama, attempt)) {
+        if (shouldTryAnotherPanoramaForUnmatchedCurrentView(matched, input, attempt)) {
           trial.stage("alternative panorama download");
           const next = await nextPanorama(input, panorama, true);
           if (expired()) return budgetExit(assessment);
@@ -281,22 +275,19 @@ function currentViewUnmatched(matched: OnePanoramaResult): matched is Extract<On
   return matched.kind === "ok" && matched.value.comparison.panoramaMatchedHeading === null;
 }
 
-function panoramaCameraDistanceMeters(panorama: Panorama, user: LatLng): number {
-  return panorama.metadata.location ? distanceBetween(panorama.metadata.location, user) : 0;
-}
-
-/** Move on when the photo missed a camera that is not at the capture; keep the first match if nothing closer works. */
+/**
+ * Move on when a clear photo missed this camera, however close it is; keep the first match if no
+ * other camera works. A photo of mostly the ground has already ended the run.
+ */
 function shouldTryAnotherPanoramaForUnmatchedCurrentView(
   matched: OnePanoramaResult,
   input: PanoramaMatchingInput,
-  panorama: Panorama,
   attempt: number,
 ): matched is Extract<OnePanoramaResult, { kind: "ok" }> {
   return currentViewUnmatched(matched)
     && !input.search.pinned
     && attempt < MAX_PANORAMAS
-    && !panoramaSearchSpent(input.search.budget)
-    && panoramaCameraDistanceMeters(panorama, input.request) > CURRENT_VIEW_RETRY_CAMERA_METERS;
+    && !panoramaSearchSpent(input.search.budget);
 }
 
 /** Ends the run when no panorama tried showed the destination. */
@@ -422,8 +413,16 @@ function destinationLabel(input: PanoramaMatchingInput): string {
 // ==========================================
 // STEP 1: FIND USER HEADING (User Photo + Panorama)
 // ==========================================
+/** Step 1's reply when the user's photo shows mostly the ground, too little to match. */
+const MOSTLY_GROUND = "MOSTLY_GROUND";
+/** The user keeps facing the same way, so the next photo checks the direction they meant to check. */
+const MOSTLY_GROUND_RETAKE_MESSAGE =
+  "Your photo shows mostly the ground, so I cannot confirm which way you are facing. " +
+  "Stay where you are and keep facing the same way. " +
+  "Raise your phone to chest level, point the back camera straight ahead, and take another photo.";
 const currentViewPrompt = `You will receive ${LAST_METERS_HEADINGS.length} distinct, non-overlapping panorama images labeled with their center headings at ${LAST_METERS_PANORAMA_FOV_DEGREES}-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.
-Reply with exactly one heading token: ${LAST_METERS_HEADINGS.join(", ")}, or NOT_VISIBLE. Do not reply with the VIEW number.
+Reply with exactly one heading token: ${LAST_METERS_HEADINGS.join(", ")}, NOT_VISIBLE, or ${MOSTLY_GROUND}. Do not reply with the VIEW number.
+Use ${MOSTLY_GROUND} when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.
 Use NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.`;
 
 /**
@@ -558,6 +557,10 @@ async function matchCurrentView(
         error: "heading_sources_disagree",
       }),
     };
+  }
+  if (step1Text.toUpperCase().includes(MOSTLY_GROUND)) {
+    // Another panorama cannot help: the photo, not the camera, is missing the street.
+    return { kind: "exit", respond: () => trial.withhold(["photo_mostly_ground"], MOSTLY_GROUND_RETAKE_MESSAGE) };
   }
   return { kind: "ok", value: { comparison, currentHeading } };
 }

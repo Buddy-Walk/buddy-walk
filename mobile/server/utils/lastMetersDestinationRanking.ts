@@ -16,13 +16,20 @@ export type DestinationNameMatch = "exact" | "strong" | "partial" | "weak";
 const NAME_ORDER: Record<DestinationNameMatch, number> = { exact: 0, strong: 1, partial: 2, weak: 3 };
 const ADDRESS_WORDS: Record<string, string> = {
   street: "st", avenue: "ave", road: "rd", boulevard: "blvd", drive: "dr",
+  north: "n", south: "s", east: "e", west: "w", saint: "st",
+  first: "1st", second: "2nd", third: "3rd", fourth: "4th", fifth: "5th", sixth: "6th",
+  seventh: "7th", eighth: "8th", ninth: "9th", tenth: "10th", eleventh: "11th", twelfth: "12th",
   lane: "ln", court: "ct", place: "pl", parkway: "pkwy", suite: "unit", ste: "unit", apartment: "unit", apt: "unit",
+};
+const NUMBER_WORDS: Record<string, string> = {
+  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
 };
 const CORPORATE_WORDS = new Set(["inc", "incorporated", "llc", "ltd", "limited", "corporation", "corp"]);
 const ACRONYM_STOPWORDS = new Set(["of", "the", "and", "at", "for", "in", "on"]);
 
+/** Drops "and" as well as "&", so Barnes and Noble matches Barnes & Noble. */
 function normalize(value: string): string {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\band\b/g, " ")
     .replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 function addressKey(value: string): string {
@@ -40,6 +47,16 @@ export function splitLastMetersDestinationQuery(query: string): { name: string; 
   return address ? { name: address[1].trim(), address: address[2].trim() } : { name: text, address: "" };
 }
 
+/**
+ * Whether only numbers come before or after the name in the request. Those numbers mean a different place:
+ * 7 World Trade Center is not World Trade Center. A number with other words can say where the place is,
+ * as in Shake Shack Terminal 4.
+ */
+function nameLeavesOutNumber(wanted: string, name: string): boolean {
+  const isNumber = (word: string) => /^\p{N}+$/u.test(word) || Object.keys(NUMBER_WORDS).includes(word);
+  return ` ${wanted} `.split(` ${name} `).some(rest => rest.trim().split(" ").every(isNumber));
+}
+
 /** Word boundaries prevent a short brand such as Citi from matching Citizens. */
 export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name" | "types">, query: string): { category: DestinationNameMatch; relevant: boolean } {
   const wanted = normalize(query);
@@ -52,15 +69,19 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
   const wantedCore = core(wantedWords), nameCore = core(nameWords);
   const compact = wantedCore.join(""), compactName = nameCore.join("");
   const allowedEdits = compact.length >= 10 ? 2 : 1;
+  // Only the spelling may differ. A different number is a different place: Pier 25 is not Pier 26.
+  const numbers = (text: string) => text.replace(/\P{N}/gu, "");
+  const similar = (text: string) => Math.abs(text.length - compact.length) <= allowedEdits
+    && numbers(text) === numbers(compact) && editDistance(compact, text) <= allowedEdits;
   const acronym = (words: string[]) => words.filter(word => !ACRONYM_STOPWORDS.has(word)).map(word => word[0]).join("");
   if (name && (compact === compactName
     || [...wantedCore].sort().join(" ") === [...nameCore].sort().join(" ")
     || (/^[a-z]{2,6}$/.test(wanted) && nameWords.length > 1 && (acronym(nameWords) === wanted || nameWords.map(word => word[0]).join("") === wanted))
-    || (compact.length >= 5 && compactName.length >= 4 && Math.abs(compact.length - compactName.length) <= allowedEdits && editDistance(compact, compactName) <= allowedEdits))) {
+    || (compact.length >= 5 && compactName.length >= 4 && similar(compactName)))) {
     return { category: "strong", relevant: true };
   }
   const contains = (a: string, b: string) => !!b && ` ${a} `.includes(` ${b} `);
-  if (name && (contains(name, wanted) || contains(wanted, name)
+  if (name && (contains(name, wanted) || contains(wanted, name) && !nameLeavesOutNumber(wanted, name)
     || wantedWords.every(word => nameWords.includes(word)))) return { category: "partial", relevant: true };
   // Preserve existing spacing/typo tolerance, but compare whole word spans rather than arbitrary substrings.
   if (compact.length >= 5) {
@@ -69,11 +90,15 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
       for (let end = start; end < nameWords.length; end++) {
         span += nameWords[end];
         if (span.length > compact.length + allowedEdits) break;
-        if (Math.abs(span.length - compact.length) <= allowedEdits && editDistance(compact, span) <= allowedEdits) {
-          return { category: "partial", relevant: true };
-        }
+        if (similar(span)) return { category: "partial", relevant: true };
       }
     }
+  }
+  // Speech-to-text can write "five" as "5", so 5 Guys can mean Five Guys. Every other word must be the
+  // same, and a number alone is not enough. This is never exact, so a name with the digit ranks first.
+  const digitName = nameWords.map(word => wantedWords.includes(NUMBER_WORDS[word]) ? NUMBER_WORDS[word] : word).join(" ");
+  if (/\p{L}/u.test(wanted) && contains(digitName, wanted)) {
+    return { category: digitName === wanted ? "strong" : "partial", relevant: true };
   }
   // Generic category requests such as "pharmacy" still use the existing type aliases.
   return { category: "weak", relevant: isNearbyPlaceCandidateRelevant({ name: "", types: candidate.types }, query) };

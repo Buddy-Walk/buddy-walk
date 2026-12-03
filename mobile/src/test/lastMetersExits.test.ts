@@ -249,6 +249,12 @@ const exits: { name: string; policies: Policy[]; arrange?: (world: World) => voi
     arrange: world => { world.vision.currentView = "270"; },
   },
   {
+    // Both policies.
+    name: "photo_mostly_ground",
+    policies: ["mobile", "strict"],
+    arrange: world => { world.vision.currentView = "MOSTLY_GROUND"; },
+  },
+  {
     // Both policies. Too far for the reference photo and sign text backups, and the only
     // panorama nearby has already been tried.
     name: "destination_not_visible_move_closer",

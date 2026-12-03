@@ -872,6 +872,31 @@ test("the CSV export says which path each test arrived on", async () => {
   assert.equal(row.split(",")[column], "/api/last-mile");
 });
 
+test("the CSV export ends with each module's runtime, including from older Trials", async () => {
+  // Newest first, so the export lists these Trials in reverse.
+  seed("unreadable", { moduleTimingsMs: { preCheck: "fast", step0: 2 } as never });
+  seed("missing", { moduleTimingsMs: null as never });
+  seed("older", { moduleTimingsMs: { step0: 2.5, moduleB: 0, moduleC: 11, moduleD: 12, moduleE: 13 } as never });
+  seed("current", { moduleTimingsMs: { preCheck: 0, currentViewMatch: 80.25, guidance: 1 } });
+  const { req, res } = fakeExchange("", undefined, { "x-admin-token": "secret" });
+  let csv = "";
+  const csvRes = Object.assign(res, {
+    send(payload: string) {
+      csv = payload;
+      return this;
+    },
+  });
+  await controller.exportCsv(req, csvRes as unknown as Response);
+  // Commas inside earlier cells don't affect the last five.
+  assert.deepEqual(csv.split("\r\n").map(line => line.split(",").slice(-5)), [
+    ["preCheckMs", "currentViewMatchMs", "destinationMatchMs", "turnDecisionMs", "guidanceMs"],
+    ["0", "80.25", "", "", "1"],
+    ["2.5", "0", "11", "12", "13"],
+    ["", "", "", "", ""],
+    ["2", "", "", "", ""],
+  ]);
+});
+
 test("a proxied log's fields and its replay input come from the same parsed request", () => {
   const parsed = parseLastMetersRequest({ destination: "  CVS  ", lat: 40.7128, lng: -74.006, heading: 92.5, gpsAccuracyMeters: 6 });
   assert.ok(parsed);

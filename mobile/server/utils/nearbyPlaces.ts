@@ -120,18 +120,24 @@ export function editDistance(a: string, b: string): number {
 /**
  * Tolerates spacing and small spelling slips ("Fitter man hall" for
  * "Fiterman Hall", "sweet green" for "Sweetgreen"). Short queries must match
- * exactly so "CVS" can never fuzzy-match "UPS".
+ * exactly so "CVS" can never fuzzy-match "UPS". Numbers must be the same too:
+ * "Pier 26" is a different place from "Pier 25", not a misspelling of it.
  */
 function fuzzyNameMatch(normalizedQuery: string, normalizedName: string): boolean {
   const query = normalizedQuery.replace(/ /g, "");
   const name = normalizedName.replace(/ /g, "");
   if (query.length < 5 || name.length < 4) return false;
-  if (name.includes(query)) return true;
   const allowed = query.length >= 10 ? 2 : 1;
+  const numbers = (text: string) => text.match(/\d+/g)?.join(" ");
+  // "#" marks each digit that continues a number. A part can't start with one
+  // or end just before one, so "Pier 2" isn't found inside "Pier 25".
+  const marked = normalizedName.replace(/(?<=\d)\d/g, "#").replace(/ /g, "");
   for (let length = query.length - allowed; length <= query.length + allowed; length++) {
     if (length < 4 || length > name.length) continue;
     for (let start = 0; start + length <= name.length; start++) {
-      if (editDistance(query, name.slice(start, start + length)) <= allowed) return true;
+      if (marked[start] === "#" || marked[start + length] === "#") continue;
+      const part = name.slice(start, start + length);
+      if (numbers(part) === numbers(query) && editDistance(query, part) <= allowed) return true;
     }
   }
   return false;
@@ -151,6 +157,26 @@ function acronymMatch(normalizedQuery: string, normalizedName: string): boolean 
   );
 }
 
+/** Like `text.includes(part)`, but "Pier 1" isn't found in "Pier 17". */
+function includesWholeNumbers(text: string, part: string): boolean {
+  const markNumbers = (value: string) => value.replace(/\d+/g, "#$&#");
+  return markNumbers(text).includes(markNumbers(part));
+}
+
+const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const NUMBERS = new RegExp(`\\d+|\\b(?:${DIGIT_WORDS.join("|")})\\b`, "g");
+
+/**
+ * Whether only numbers come before or after the name in the request. Those
+ * numbers mean a different place: "7 World Trade Center" is not "World Trade
+ * Center". A number with other words can say where the place is, as in "Shake
+ * Shack Terminal 4".
+ */
+function nameLeavesOutNumber(query: string, name: string): boolean {
+  const markNumbers = (text: string) => text.replace(NUMBERS, "#$&#");
+  return markNumbers(query).split(markNumbers(name)).some((rest) => /^ ?(?:#\w+# ?)+$/.test(rest));
+}
+
 export function isNearbyPlaceCandidateRelevant(
   candidate: NearbyPlaceCandidate,
   query: string
@@ -161,15 +187,22 @@ export function isNearbyPlaceCandidateRelevant(
   const normalizedName = normalizeMatchText(candidate.name || "");
   const normalizedAddress = normalizeMatchText(candidate.vicinity || "");
   if (
-    normalizedName.includes(normalizedQuery) ||
-    normalizedQuery.includes(normalizedName) && normalizedName.length >= 4
+    includesWholeNumbers(normalizedName, normalizedQuery) ||
+    includesWholeNumbers(normalizedQuery, normalizedName) && normalizedName.length >= 4 &&
+      !nameLeavesOutNumber(normalizedQuery, normalizedName)
   ) {
     return true;
   }
 
-  const queryTokens = normalizedQuery.split(" ").filter((token) => token.length >= 2);
+  const queryWords = normalizedQuery.split(" ");
+  const queryTokens = queryWords.filter((token) => token.length >= 2);
   const nameTokens = new Set(normalizedName.split(" "));
-  if (queryTokens.length > 0 && queryTokens.every((token) => nameTokens.has(token))) {
+  // Terminal 4 is not Terminal 5, so one-digit numbers must match too. The name
+  // can use the word, because speech-to-text can write "five" as "5".
+  const digitsMatch = queryWords
+    .filter((word) => /^\d$/.test(word))
+    .every((digit) => nameTokens.has(digit) || nameTokens.has(DIGIT_WORDS[Number(digit)]));
+  if (digitsMatch && queryTokens.length > 0 && queryTokens.every((token) => nameTokens.has(token))) {
     return true;
   }
 
@@ -193,6 +226,19 @@ export function isNearbyPlaceCandidateRelevant(
 }
 
 /**
+ * fuzzyNameMatch ignores spaces, so a "PIER 2 5PM" sign would name Pier 25.
+ * The second check puts a "-" between numbers, so they stay apart. The first
+ * check is still needed, or a letter could count as a misspelled "-".
+ */
+function fuzzySignMatch(normalizedQuery: string, normalizedName: string): boolean {
+  const keepApart = (text: string) => text.replace(/(?<=\d) (?=\d)/g, "-");
+  return (
+    fuzzyNameMatch(normalizedQuery, normalizedName) &&
+    fuzzyNameMatch(keepApart(normalizedQuery), keepApart(normalizedName))
+  );
+}
+
+/**
  * Whether text read off a storefront names the destination. Names under five
  * letters must appear as whole words so "Citi" never matches "Citizens Bank".
  */
@@ -210,9 +256,8 @@ export function signTextMatchesPlaceName(signText: string, placeName: string): b
     // A sign fragment may only stand in for the name when it covers most of
     // it, so a generic "PIZZA" sign cannot confirm "Frank's Pizza".
     return (
-      compactText.includes(compactName) ||
-      fuzzyNameMatch(name, text) ||
-      (compactText.length >= compactName.length * 0.75 && fuzzyNameMatch(text, name))
+      fuzzySignMatch(name, text) ||
+      (compactText.length >= compactName.length * 0.75 && fuzzySignMatch(text, name))
     );
   });
 }

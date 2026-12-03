@@ -338,6 +338,7 @@ export default function MainScreen({ navigation }: Props) {
   }, []);
 
   useEffect(() => {
+    let closed = false;
     let locationSub: Location.LocationSubscription | null = null;
     let headingSub: Location.LocationSubscription | null = null;
 
@@ -355,6 +356,8 @@ export default function MainScreen({ navigation }: Props) {
         } catch {
           // Watcher below may still succeed.
         }
+        // The screen can close while any of these calls is still waiting.
+        if (closed) return;
         locationSub = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.BestForNavigation,
@@ -366,6 +369,10 @@ export default function MainScreen({ navigation }: Props) {
             locationRef.current = loc;
           },
         );
+        if (closed) {
+          locationSub.remove();
+          return;
+        }
         if (Platform.OS !== "web") {
           try {
             headingSub = await Location.watchHeadingAsync((heading) => {
@@ -386,6 +393,7 @@ export default function MainScreen({ navigation }: Props) {
                 headingRef.current = (degrees + 360) % 360;
               }
             });
+            if (closed) headingSub.remove();
           } catch (e) {
             console.warn("Compass heading unavailable:", e);
           }
@@ -395,6 +403,7 @@ export default function MainScreen({ navigation }: Props) {
 
     // Low-accuracy readings stay unset; panorama evidence cannot replace them.
     return () => {
+      closed = true;
       locationSub?.remove();
       headingSub?.remove();
     };
@@ -1543,12 +1552,14 @@ export default function MainScreen({ navigation }: Props) {
             latestHeading: headingRef.current ?? -1,
             latestHeadingTimestamp: headingTimestampRef.current,
             latestHeadingReference: headingReferenceRef.current,
+            latestHeadingAccuracyLevel: headingAccuracyRef.current,
           };
         }
         return { ...metadata, latestPosition: { lat: latest.coords.latitude, lng: latest.coords.longitude,
           accuracy: latest.coords.accuracy ?? loc?.coords.accuracy ?? -1, timestamp: latest.timestamp },
           latestHeading: headingRef.current ?? -1, latestHeadingTimestamp: headingTimestampRef.current,
-          latestHeadingReference: headingReferenceRef.current };
+          latestHeadingReference: headingReferenceRef.current,
+          latestHeadingAccuracyLevel: headingAccuracyRef.current };
       };
       const position = { lat: loc?.coords.latitude ?? NaN, lng: loc?.coords.longitude ?? NaN };
       const captureHeading = capturedPhotoHeadingRef.current ?? undefined;

@@ -30,6 +30,22 @@ import {
 import { lastMetersRetryRunService, type RetryRun } from "../services/lastMetersRetryRuns";
 import { parseIdempotencyKey } from "../utils/idempotencyKey";
 
+/** CSV columns for module runtimes. Trials saved before the module rename use the second key. */
+const MODULE_RUNTIME_COLUMNS: Record<string, [string, string]> = {
+  preCheckMs: ["preCheck", "step0"],
+  currentViewMatchMs: ["currentViewMatch", "moduleB"],
+  destinationMatchMs: ["destinationMatch", "moduleC"],
+  turnDecisionMs: ["turnDecision", "moduleD"],
+  guidanceMs: ["guidance", "moduleE"],
+};
+
+/** A runtime that is missing or isn't a number gives an empty cell. */
+function moduleRuntimes(timings: unknown): Record<string, number | undefined> {
+  const saved = (timings ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(MODULE_RUNTIME_COLUMNS).map(([column, keys]) =>
+    [column, keys.map((key) => saved[key]).find((value): value is number => typeof value === "number")]));
+}
+
 const LAST_METERS_TEST_CSV_COLUMNS = [
   "pipelineVersion", "deployedCommit", "runKind", "requestPath", "retryOf", "retryPanoramaMode", "retryDefaultsApplied", "replayInput", "safetyReasons", "captureMetadataMissingFields", "guidancePolicyVersion", "currentGpsAvailability", "captureGpsFreshness", "gpsAccuracy", "turnedSinceCapture", "headingSourcesDisagree", "orientationCorroboration", "confidenceFusion", "walkingEvidence", "panoramaTargetHeading", "confidenceMethod",
   "serverTs",
@@ -97,6 +113,7 @@ const LAST_METERS_TEST_CSV_COLUMNS = [
   "userPhoto",
   "panoramaPhoto",
   "destinationPhoto",
+  ...Object.keys(MODULE_RUNTIME_COLUMNS),
 ];
 
 function describeCandidatesForCsv(candidates?: PlaceCandidateLog[]): string {
@@ -315,6 +332,7 @@ export class LastMetersTestLogController {
     const csv = toCsv(
       data.map((row) => ({
         ...row,
+        ...moduleRuntimes(row.moduleTimingsMs),
         serverTs: row.serverTs ? new Date(row.serverTs).toISOString() : "",
         reviewedAt: row.reviewedAt ? new Date(row.reviewedAt).toISOString() : "",
         panoramaHeadings: row.panoramaHeadings.join("|"),

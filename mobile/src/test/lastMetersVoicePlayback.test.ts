@@ -51,6 +51,16 @@ const effect = main.body!.statements.flatMap(statement => {
 })[0];
 assert.ok(effect, 'find the real aiResponse effect');
 
+/** The screen effect whose code contains this text. */
+function effectWith(text: string): ts.Node {
+  for (const statement of main.body!.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    const { expression, arguments: [body] } = statement.expression;
+    if (expression.getText(source) === 'useEffect' && body.getText(source).includes(text)) return body;
+  }
+  throw new Error('Missing screen effect: ' + text);
+}
+
 function load(node: ts.Node, context: vm.Context): (...args: any[]) => any {
   const js = ts.transpileModule(`(${node.getText(source)});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None },
@@ -128,6 +138,7 @@ function screen(reply: Reply) {
     context.capturedPhotoHeadingRef = { current: 90 };
     context.capturedPhotoHeadingAccuracyRef = { current: 3 };
     context.headingRef = { current: 90 };
+    context.headingAccuracyRef = { current: 3 };
     context.headingTimestampRef = { current: now };
     context.headingReferenceRef = { current: 'true' };
     context.capturedSensorMetadataRef = { current: {
@@ -158,11 +169,13 @@ test('backend safety response stays visible while its recovery prompt is spoken 
   assert.deepEqual(s.statuses, []);
 });
 
-test('multiple reasons select only one destination-clarification prompt', async () => {
+test('the branch question speaks its addresses once, even with other reasons', async () => {
   const reasons = ['gps_uncertain', 'moved_since_capture', 'destination_branch_ambiguous'];
-  const s = screen({ output: 'Please specify the destination.', safetyReasons: reasons });
+  const output = 'I found more than one nearby Target. Please specify the street address: 10 A St or 20 B St.';
+  const s = screen({ output, safetyReasons: reasons });
   await s.handle(); s.flush();
-  assert.deepEqual(s.spoken, [getSafetyGateVoicePrompt(reasons)]);
+  assert.equal(s.context.aiResponse, output);
+  assert.deepEqual(s.spoken, [output]);
 });
 
 test('warning-only heading conflict receives its predefined prompt once', async () => {
@@ -235,6 +248,22 @@ test('invalid capture GPS keeps the existing recapture behavior without duplicat
   assert.equal(s.context.aiResponse, RECAPTURE_MESSAGE);
   assert.deepEqual(s.spoken, [RECAPTURE_MESSAGE]);
 });
+
+for (const gps of ['live', 'lost']) {
+  test(`the request includes the latest compass accuracy when GPS is ${gps}`, async () => {
+    const s = screen({ output: '' });
+    let sent: { compassAccuracyLevel?: number; sensors?: { latestHeadingAccuracyLevel?: number | null } } = {};
+    s.context.sendLastMetersRequest = async (data: typeof sent) => {
+      sent = data;
+      return { output: 'Turn withheld.', guidanceKind: 'withheld' };
+    };
+    s.context.headingAccuracyRef.current = 1; // It dropped after the photo.
+    if (gps === 'lost') s.context.locationRef.current = null;
+    await s.handle();
+    assert.equal(sent.sensors?.latestHeadingAccuracyLevel, 1);
+    assert.equal(sent.compassAccuracyLevel, 3, 'the photo keeps its own accuracy');
+  });
+}
 
 test('a cancelled request cannot speak its late response', async () => {
   const s = screen({ output: 'Unused.' });
@@ -316,6 +345,64 @@ test('an iOS camera busy error speaks a retry cue and releases the capture butto
 const playbackJs = ts.transpileModule(readFileSync(resolve(__dirname, '../utils/speakText.ts'), 'utf8'), {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
 }).outputText;
+
+/** Opens the screen's real location effect. Each watch counts how often it is removed. */
+function openLocationEffect(location = {}) {
+  const s = screen({ output: '' });
+  const started: string[] = [];
+  const removed: string[] = [];
+  const watch = (name: string) => async () => {
+    started.push(name);
+    return { remove: () => { removed.push(name); } };
+  };
+  s.context.Platform = { OS: 'ios' };
+  s.context.Location = {
+    Accuracy: {},
+    requestForegroundPermissionsAsync: async () => ({ status: 'granted' }),
+    getCurrentPositionAsync: async () => s.context.locationRef.current,
+    watchPositionAsync: watch('location'),
+    watchHeadingAsync: watch('compass'),
+    ...location,
+  };
+  return { close: load(effectWith('Location.watchPositionAsync('), s.context)() as () => void, started, removed };
+}
+
+test('closing the screen removes the location and compass watches once', async () => {
+  const s = openLocationEffect();
+  await nextTurn();
+  assert.deepEqual(s.started, ['location', 'compass']);
+  s.close();
+  await nextTurn();
+  assert.deepEqual(s.removed, ['location', 'compass']);
+});
+
+test('closing the screen before location access is granted starts no watch', async () => {
+  let grant!: (value: { status: string }) => void;
+  const s = openLocationEffect({
+    requestForegroundPermissionsAsync: () => new Promise(resolve => { grant = resolve; }),
+  });
+  s.close();
+  grant({ status: 'granted' });
+  await nextTurn();
+  assert.deepEqual(s.started, []);
+});
+
+for (const [name, method] of [['location', 'watchPositionAsync'], ['compass', 'watchHeadingAsync']] as const) {
+  test(`a ${name} watch that starts after the screen closes is removed once`, async () => {
+    let finish!: () => void;
+    const s = openLocationEffect({
+      [method]: () => new Promise(resolve => {
+        finish = () => resolve({ remove: () => { s.removed.push(name); } });
+      }),
+    });
+    await nextTurn();
+    s.close();
+    finish();
+    await nextTurn();
+    assert.deepEqual(s.removed, name === 'location' ? ['location'] : ['location', 'compass']);
+    assert.deepEqual(s.started, name === 'location' ? [] : ['location']);
+  });
+}
 
 function playbackModule(modules: Record<string, unknown>, globals = {}) {
   const api = {} as typeof import('../utils/speakText');

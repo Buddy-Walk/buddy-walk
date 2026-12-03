@@ -4,7 +4,6 @@ import { getSafetyGateVoicePrompt } from './safetyGateVoicePrompt';
 
 const cases: [string, RegExp][] = [
   ['bearing_uncertainty_too_large', /wait for a more accurate location reading/],
-  ['destination_branch_ambiguous', /enter a more specific store name or street address/],
   ['capture_metadata_missing', /link this photo to its location and direction readings.*take a new photo/],
   ['moved_since_capture', /reported position changed.*take a new photo/],
   ['turned_since_capture', /phone's direction changed.*hold the phone steady/],
@@ -12,6 +11,7 @@ const cases: [string, RegExp][] = [
   ['current_heading_unavailable', /usable phone direction.*wait for the compass/],
   ['heading_sources_disagree', /compass and the photo-based direction disagree/],
   ['orientation_not_corroborated', /confirm the phone's direction.*take a clear, current photo/],
+  ['photo_mostly_ground', /keep facing the same way.*chest level.*back camera straight ahead/],
   ['entrance_not_visually_confirmed', /could not confirm its entrance.*primary navigation or ask for assistance/],
   ['capture_gps_stale', /location reading linked to this photo is out of date.*fresh location reading/],
   ['confidence_not_high', /enough reliable information.*take a clear, current photo/],
@@ -28,11 +28,12 @@ for (const [reason, action] of cases) {
   });
 }
 
-test('destination clarification wins over GPS and other reasons in either order', () => {
+test('the backend question listing branch addresses is spoken before any other reason', () => {
   const reasons = ['moved_since_capture', 'gps_uncertain', 'current_gps_unavailable', 'destination_branch_ambiguous'];
-  const expected = getSafetyGateVoicePrompt(['destination_branch_ambiguous']);
-  assert.equal(getSafetyGateVoicePrompt(reasons), expected);
-  assert.equal(getSafetyGateVoicePrompt([...reasons].reverse()), expected);
+  assert.equal(getSafetyGateVoicePrompt(['destination_branch_ambiguous']), undefined);
+  assert.equal(getSafetyGateVoicePrompt(reasons), undefined);
+  assert.equal(getSafetyGateVoicePrompt([...reasons].reverse()), undefined);
+  assert.equal(getSafetyGateVoicePrompt(['gps_uncertain'], 'destination_branch_ambiguous'), undefined);
 });
 
 test('GPS recovery wins over recapture, with unavailable GPS before insufficient accuracy', () => {

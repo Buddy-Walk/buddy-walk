@@ -122,6 +122,12 @@ test('a truncated stream never repeats the POST or presents an answer', async t 
   assert.equal(fake.mock.callCount(), 1);
 });
 
+test('a result cut off mid-line gives the connection message, not a JSON error', async () => {
+  const response = chunks(Buffer.from('{"type":"result","status":200,"body":{"outp'));
+  await assert.rejects(requestLastMetersProgress(async () => response, 'http://fixture', {}, undefined, 5000, () => {}),
+    /connection ended before a result/);
+});
+
 for (const cause of ['timeout', 'cancel'] as const) {
   test(`stream transport aborts for ${cause}`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
