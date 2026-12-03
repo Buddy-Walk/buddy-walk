@@ -164,6 +164,18 @@ function includesWholeNumbers(text: string, part: string): boolean {
 }
 
 const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const NUMBERS = new RegExp(`\\d+|\\b(?:${DIGIT_WORDS.join("|")})\\b`, "g");
+
+/**
+ * Whether only numbers come before or after the name in the request. Those
+ * numbers mean a different place: "7 World Trade Center" is not "World Trade
+ * Center". A number with other words can say where the place is, as in "Shake
+ * Shack Terminal 4".
+ */
+function nameLeavesOutNumber(query: string, name: string): boolean {
+  const markNumbers = (text: string) => text.replace(NUMBERS, "#$&#");
+  return markNumbers(query).split(markNumbers(name)).some((rest) => /^ ?(?:#\w+# ?)+$/.test(rest));
+}
 
 export function isNearbyPlaceCandidateRelevant(
   candidate: NearbyPlaceCandidate,
@@ -176,7 +188,8 @@ export function isNearbyPlaceCandidateRelevant(
   const normalizedAddress = normalizeMatchText(candidate.vicinity || "");
   if (
     includesWholeNumbers(normalizedName, normalizedQuery) ||
-    includesWholeNumbers(normalizedQuery, normalizedName) && normalizedName.length >= 4
+    includesWholeNumbers(normalizedQuery, normalizedName) && normalizedName.length >= 4 &&
+      !nameLeavesOutNumber(normalizedQuery, normalizedName)
   ) {
     return true;
   }
