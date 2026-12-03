@@ -353,6 +353,17 @@ test("Last Meters parses business addresses and preserves numeric business names
   assert.deepEqual(splitLastMetersDestinationQuery("Studio 54"), { name: "Studio 54", address: "" });
 });
 
+test("Last Meters finds a business whose full name has a number in the middle", () => {
+  for (const [query, name] of [["Pod 51 Hotel", "Pod 51 Hotel"], ["PS 234 Independence School", "P.S. 234 Independence School"]]) {
+    const ranked = rankLastMetersDestinationCandidates([hybridPlace("place", name, 30)], hybridOrigin, query);
+    assert.deepEqual(ranked.map(candidate => candidate.place_id), ["place"], query);
+  }
+  // Two branches with that name still need a choice.
+  const selected = { placeId: "near", placeName: "Pier 1 Imports", placeAddress: "10 A St", distanceMeters: 30, types: ["store"] };
+  const other = { placeId: "other", name: "Pier 1 Imports", address: "20 B St", distanceMeters: 35, types: ["store"], relevant: true, source: "nearby" };
+  assert.deepEqual(ambiguousLastMetersBranches([other], selected, "Pier 1 Imports"), [other]);
+});
+
 test("Last Meters explicit address rejects a nearer wrong branch and an unrelated business at the right address", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("wrong", "Target", 10, "600 Broadway"), hybridPlace("unrelated", "Other Store", 5),
