@@ -345,6 +345,20 @@ test("Last Meters orders comparable names by distance and keeps separate same-ad
   assert.deepEqual(ranked.map(candidate => candidate.place_id), ["near", "far"]);
 });
 
+test("Last Meters reads a hyphenated Queens door number as part of the address", () => {
+  assert.deepEqual(splitLastMetersDestinationQuery("38-01 Main St"), { name: "", address: "38-01 Main St" });
+  assert.deepEqual(splitLastMetersDestinationQuery("Target 135-05 20th Avenue"), { name: "Target", address: "135-05 20th Avenue" });
+  const places = [
+    hybridPlace("wrong", "Target", 10, "135-05 20th Ave, Flushing"),
+    hybridPlace("right", "Target", 60, "40-24 College Point Blvd, Flushing"),
+  ];
+  // Speech recognition may leave out the hyphen.
+  for (const query of ["Target 40-24 College Point Blvd", "Target 4024 College Point Blvd", "4024 College Point Blvd"]) {
+    const ranked = rankLastMetersDestinationCandidates(places, hybridOrigin, query);
+    assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right"], query);
+  }
+});
+
 test("Last Meters parses business addresses and preserves numeric business names", () => {
   assert.deepEqual(splitLastMetersDestinationQuery("Target at 255 Greenwich St"), { name: "Target", address: "255 Greenwich St" });
   assert.deepEqual(splitLastMetersDestinationQuery("Target, 255 Greenwich St"), { name: "Target", address: "255 Greenwich St" });
