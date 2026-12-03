@@ -12,6 +12,7 @@ const cases: [string, RegExp][] = [
   ['current_heading_unavailable', /usable phone direction.*wait for the compass/],
   ['heading_sources_disagree', /compass and the photo-based direction disagree/],
   ['orientation_not_corroborated', /confirm the phone's direction.*take a clear, current photo/],
+  ['photo_mostly_ground', /keep facing the same way.*chest level.*back camera straight ahead/],
   ['entrance_not_visually_confirmed', /could not confirm its entrance.*primary navigation or ask for assistance/],
   ['capture_gps_stale', /location reading linked to this photo is out of date.*fresh location reading/],
   ['confidence_not_high', /enough reliable information.*take a clear, current photo/],
