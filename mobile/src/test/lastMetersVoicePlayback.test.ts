@@ -169,11 +169,13 @@ test('backend safety response stays visible while its recovery prompt is spoken 
   assert.deepEqual(s.statuses, []);
 });
 
-test('multiple reasons select only one destination-clarification prompt', async () => {
+test('the branch question speaks its addresses once, even with other reasons', async () => {
   const reasons = ['gps_uncertain', 'moved_since_capture', 'destination_branch_ambiguous'];
-  const s = screen({ output: 'Please specify the destination.', safetyReasons: reasons });
+  const output = 'I found more than one nearby Target. Please specify the street address: 10 A St or 20 B St.';
+  const s = screen({ output, safetyReasons: reasons });
   await s.handle(); s.flush();
-  assert.deepEqual(s.spoken, [getSafetyGateVoicePrompt(reasons)]);
+  assert.equal(s.context.aiResponse, output);
+  assert.deepEqual(s.spoken, [output]);
 });
 
 test('warning-only heading conflict receives its predefined prompt once', async () => {
