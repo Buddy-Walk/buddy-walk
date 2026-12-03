@@ -412,8 +412,16 @@ function destinationLabel(input: PanoramaMatchingInput): string {
 // ==========================================
 // STEP 1: FIND USER HEADING (User Photo + Panorama)
 // ==========================================
+/** Step 1's reply when the user's photo shows mostly the ground, too little to match. */
+const MOSTLY_GROUND = "MOSTLY_GROUND";
+/** The user keeps facing the same way, so the next photo checks the direction they meant to check. */
+const MOSTLY_GROUND_RETAKE_MESSAGE =
+  "Your photo shows mostly the ground, so I cannot confirm which way you are facing. " +
+  "Stay where you are and keep facing the same way. " +
+  "Raise your phone to chest level, point the back camera straight ahead, and take another photo.";
 const currentViewPrompt = `You will receive ${LAST_METERS_HEADINGS.length} distinct, non-overlapping panorama images labeled with their center headings at ${LAST_METERS_PANORAMA_FOV_DEGREES}-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.
-Reply with exactly one heading token: ${LAST_METERS_HEADINGS.join(", ")}, or NOT_VISIBLE. Do not reply with the VIEW number.
+Reply with exactly one heading token: ${LAST_METERS_HEADINGS.join(", ")}, NOT_VISIBLE, or ${MOSTLY_GROUND}. Do not reply with the VIEW number.
+Use ${MOSTLY_GROUND} when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.
 Use NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.`;
 
 /**
@@ -547,6 +555,10 @@ async function matchCurrentView(
         error: "heading_sources_disagree",
       }),
     };
+  }
+  if (step1Text.toUpperCase().includes(MOSTLY_GROUND)) {
+    // Another panorama cannot help: the photo, not the camera, is missing the street.
+    return { kind: "exit", respond: () => trial.withhold(["photo_mostly_ground"], MOSTLY_GROUND_RETAKE_MESSAGE) };
   }
   return { kind: "ok", value: { comparison, currentHeading } };
 }
