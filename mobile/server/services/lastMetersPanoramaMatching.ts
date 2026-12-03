@@ -18,7 +18,6 @@ import {
 import { normalizeNearbyPlaceQuery, signTextMatchesPlaceName } from "../utils/nearbyPlaces";
 import { outdoorPanoramaRejection } from "../utils/outdoorPanorama";
 import type { LastMetersRequestInput } from "../utils/lastMetersReplay";
-import { distanceBetween } from "../../src/utils/lastMetersSafety";
 import { calculateHeading, getGoogleMapsApiKey, type LatLng } from "./googleMaps";
 import { getOpenAIClient } from "./openAIClient";
 import {
@@ -44,11 +43,6 @@ import { withinEntranceBudget } from "./lastMetersPanoramaBudget";
 
 /** Matching tries at most this many panoramas at the user's position. */
 const MAX_PANORAMAS = 3;
-/**
- * A camera this far from the capture is a different viewpoint. An unmatched
- * current view may be the camera, not the photo, so matching may move on.
- */
-const CURRENT_VIEW_RETRY_CAMERA_METERS = 10;
 
 type Panorama = Awaited<ReturnType<typeof processPanoramaTiles>>;
 type HeadingComparison = ReturnType<typeof compareCompassAndPanoramaHeadings>;
@@ -176,7 +170,7 @@ export async function matchPanoramaHeadings(
       assessment?.examined.push({ panoId: panorama.metadata.pano_id, date: panorama.metadata.date });
       const matched = await matchOnePanorama(trial, input, panorama, assessment, attempt > 1);
       if (matched.kind !== "destination_not_found") {
-        if (shouldTryAnotherPanoramaForUnmatchedCurrentView(matched, input, panorama, attempt)) {
+        if (shouldTryAnotherPanoramaForUnmatchedCurrentView(matched, input, attempt)) {
           const next = await nextPanoramaIfCurrentViewUnmatched(input, panorama);
           if (next) {
             unmatchedViewFallback = matched;
@@ -259,22 +253,19 @@ function currentViewUnmatched(matched: OnePanoramaResult): matched is Extract<On
   return matched.kind === "ok" && matched.value.comparison.panoramaMatchedHeading === null;
 }
 
-function panoramaCameraDistanceMeters(panorama: Panorama, user: LatLng): number {
-  return panorama.metadata.location ? distanceBetween(panorama.metadata.location, user) : 0;
-}
-
-/** Move on when the photo missed a camera that is not at the capture; keep the first match if nothing closer works. */
+/**
+ * Move on when a clear photo missed this camera, however close it is; keep the first match if no
+ * other camera works. A photo of mostly the ground has already ended the run.
+ */
 function shouldTryAnotherPanoramaForUnmatchedCurrentView(
   matched: OnePanoramaResult,
   input: PanoramaMatchingInput,
-  panorama: Panorama,
   attempt: number,
 ): matched is Extract<OnePanoramaResult, { kind: "ok" }> {
   return currentViewUnmatched(matched)
     && !input.search.pinned
     && attempt < MAX_PANORAMAS
-    && !panoramaSearchSpent(input.search.budget)
-    && panoramaCameraDistanceMeters(panorama, input.request) > CURRENT_VIEW_RETRY_CAMERA_METERS;
+    && !panoramaSearchSpent(input.search.budget);
 }
 
 async function nextPanoramaIfCurrentViewUnmatched(
