@@ -315,6 +315,7 @@ test("Last Meters name grades distinguish exact, strong, subsidiary and irreleva
     ["Target", "Target", "exact"], ["Natura Bissé", "Natura Bisse", "exact"],
     ["Sweet Green", "Sweetgreen", "strong"], ["Target", "Target Inc.", "strong"],
     ["BMCC", "Borough of Manhattan Community College", "strong"],
+    ["Barnes and Noble", "Barnes & Noble", "exact"], ["Ben & Jerry's", "Ben and Jerry's", "exact"], ["H and M", "H&M Kids", "partial"],
     ["Target", "Target Mobile", "partial"], ["Fitter man hall", "BMCC Fiterman Hall", "partial"],
   ] as const) assert.deepEqual(lastMetersNameMatch({ name }, query), { category, relevant: true });
   for (const [query, name] of [["Citi", "Citizens Bank"], ["CVS", "UPS"], ["Target", "Other Store"]]) {
