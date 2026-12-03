@@ -47,6 +47,16 @@ export function splitLastMetersDestinationQuery(query: string): { name: string; 
   return address ? { name: address[1].trim(), address: address[2].trim() } : { name: text, address: "" };
 }
 
+/**
+ * Whether only numbers come before or after the name in the request. Those numbers mean a different place:
+ * 7 World Trade Center is not World Trade Center. A number with other words can say where the place is,
+ * as in Shake Shack Terminal 4.
+ */
+function nameLeavesOutNumber(wanted: string, name: string): boolean {
+  const isNumber = (word: string) => /^\p{N}+$/u.test(word) || Object.keys(NUMBER_WORDS).includes(word);
+  return ` ${wanted} `.split(` ${name} `).some(rest => rest.trim().split(" ").every(isNumber));
+}
+
 /** Word boundaries prevent a short brand such as Citi from matching Citizens. */
 export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name" | "types">, query: string): { category: DestinationNameMatch; relevant: boolean } {
   const wanted = normalize(query);
@@ -71,7 +81,7 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
     return { category: "strong", relevant: true };
   }
   const contains = (a: string, b: string) => !!b && ` ${a} `.includes(` ${b} `);
-  if (name && (contains(name, wanted) || contains(wanted, name)
+  if (name && (contains(name, wanted) || contains(wanted, name) && !nameLeavesOutNumber(wanted, name)
     || wantedWords.every(word => nameWords.includes(word)))) return { category: "partial", relevant: true };
   // Preserve existing spacing/typo tolerance, but compare whole word spans rather than arbitrary substrings.
   if (compact.length >= 5) {
