@@ -163,7 +163,7 @@ exports[`Last Meters exit: compass_heading_unavailable (mobile policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -895,7 +895,7 @@ exports[`Last Meters exit: destination_not_visible_move_closer (mobile policy) 1
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -1145,7 +1145,7 @@ exports[`Last Meters exit: destination_not_visible_move_closer (strict policy) 1
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -1812,7 +1812,7 @@ exports[`Last Meters exit: entrance_not_visually_confirmed after the backups (mo
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -2106,7 +2106,7 @@ exports[`Last Meters exit: entrance_not_visually_confirmed after the backups (st
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -2393,7 +2393,7 @@ exports[`Last Meters exit: entrance_not_visually_confirmed beside the building (
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -2654,7 +2654,7 @@ exports[`Last Meters exit: entrance_not_visually_confirmed beside the building (
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -3379,7 +3379,7 @@ exports[`Last Meters exit: heading_sources_disagree (mobile policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "270",
           "parsedHeading": 270,
           "model": "gpt-4o-mini",
@@ -3609,7 +3609,7 @@ exports[`Last Meters exit: heading_sources_disagree (strict policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "270",
           "parsedHeading": 270,
           "model": "gpt-4o-mini",
@@ -3921,7 +3921,7 @@ exports[`Last Meters exit: late sensor check withholds the turn (strict policy) 
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -4359,6 +4359,451 @@ exports[`Last Meters exit: no_validated_outdoor_panorama (strict policy) 1`] = `
 }
 `;
 
+exports[`Last Meters exit: photo_mostly_ground (mobile policy) 1`] = `
+{
+  "answer": {
+    "kind": "response",
+    "status": 200,
+    "body": {
+      "output": "I found McDonald's at 10 Test Street. From where you took the photo, it is about 150 feet away in a straight line. Your photo shows mostly the ground, so I cannot confirm which way you are facing. Stay where you are and keep facing the same way. Raise your phone to chest level, point the back camera straight ahead, and take another photo.",
+      "testLogId": "trial-1",
+      "warning": "turn_withheld",
+      "safetyReasons": [
+        "photo_mostly_ground"
+      ],
+      "guidanceKind": "withheld",
+      "targetHeading": null,
+      "pipelineVersion": "3.0.0-safety-gated"
+    },
+    "testLogId": "trial-1"
+  },
+  "trials": [
+    {
+      "replayInput": {
+        "schemaVersion": 1,
+        "receivedAt": 1793102400000,
+        "lat": 40.7,
+        "lng": -74,
+        "destination": "McDonald's",
+        "heading": 90,
+        "gpsAccuracyMeters": 14,
+        "compassAccuracyLevel": 3,
+        "sensors": {
+          "photoCapturedAt": 1793102400000,
+          "positionTimestamp": 1793102400000,
+          "headingTimestamp": 1793102400000,
+          "headingReference": "true",
+          "latestPosition": {
+            "lat": 40.7,
+            "lng": -74,
+            "accuracy": 14,
+            "timestamp": 1793102400000
+          },
+          "latestHeading": 90,
+          "latestHeadingTimestamp": 1793102400000,
+          "latestHeadingReference": "true"
+        },
+        "originalPhotoSha256": "<photo hash>",
+        "photoRepresentation": "stored-compressed"
+      },
+      "safetyReasons": [
+        "photo_mostly_ground"
+      ],
+      "walkingEvidence": {
+        "verified": false,
+        "reason": "walking_route_not_checked"
+      },
+      "confidenceMethod": "heuristic-not-calibrated",
+      "destination": "McDonald's",
+      "destinationQuery": "McDonald's",
+      "lat": 40.7,
+      "lng": -74,
+      "panoramaPhoto": "<photo data URL>",
+      "panoramaDate": "2025-01",
+      "panoramaStatus": "OK",
+      "panoramaValidation": [
+        {
+          "panoId": "outdoor-pano",
+          "status": "accepted",
+          "distanceMeters": 0,
+          "reason": "Visual check classified the camera surroundings as outdoor."
+        }
+      ],
+      "panoramaSource": "pipeline",
+      "panoId": "outdoor-pano",
+      "panoramaCopyright": "Google",
+      "panoramaAgeYears": 1.75,
+      "panoramaHeadings": [
+        0,
+        22.5,
+        45,
+        67.5,
+        90,
+        112.5,
+        135,
+        157.5,
+        180,
+        202.5,
+        225,
+        247.5,
+        270,
+        292.5,
+        315,
+        337.5
+      ],
+      "placeCandidates": [
+        {
+          "placeId": "mcdonalds",
+          "name": "McDonald's",
+          "address": "10 Test Street",
+          "distanceMeters": 50,
+          "types": [
+            "restaurant"
+          ],
+          "relevant": true,
+          "source": "nearby"
+        }
+      ],
+      "placesSearches": [
+        "nearby"
+      ],
+      "gpsAllowanceMeters": 0,
+      "exactGateWidened": false,
+      "entranceSource": "geocoding_entrance",
+      "entranceLat": 40.70045,
+      "entranceLng": -74,
+      "besideBuilding": false,
+      "dataSources": [
+        "google_places",
+        "google_building_entrances",
+        "phone_gps",
+        "phone_compass",
+        "street_view_panorama"
+      ],
+      "destinationPlaceName": "McDonald's",
+      "destinationPlaceAddress": "10 Test Street",
+      "destinationTypes": [
+        "restaurant"
+      ],
+      "destinationDistanceMeters": 50.03771698934224,
+      "gpsAccuracyMeters": 14,
+      "compassAccuracyLevel": 3,
+      "destinationBearing": 0,
+      "deviceHeading": 90,
+      "headingDifferenceDegrees": 90,
+      "headingAligned": false,
+      "compassHeading": 90,
+      "destinationReferenceUsed": false,
+      "navigationMode": "exact",
+      "currentHeading": 90,
+      "steps": [
+        {
+          "name": "mobile_guidance_policy",
+          "prompt": "Analyze the capture before applying turn-only prerequisites.",
+          "response": "2.0.0",
+          "model": "mobile-field-policy",
+          "success": true
+        },
+        {
+          "name": "input_classification",
+          "prompt": "Decide whether the Last Meters input names a place or asks a question.",
+          "response": "DESTINATION: \\"McDonald's\\"",
+          "model": "deterministic-parser",
+          "success": true
+        },
+        {
+          "name": "destination_candidates",
+          "prompt": "Rank Google Places candidates within 500 meters by business-name match, explicit address consistency and distance; retain equally plausible branches under GPS uncertainty.",
+          "response": "Searches: nearby; 1 raw results\\n1. McDonald's - 10 Test Street - 50 m",
+          "model": "google-places",
+          "success": true
+        },
+        {
+          "name": "building_entrances",
+          "prompt": "Use the Google Geocoding building entrance nearest the user instead of the single map pin.",
+          "response": "NEAREST_ENTRANCE: 50 meters (1 listed)",
+          "model": "google-geocoding",
+          "success": true
+        },
+        {
+          "name": "heading_alignment",
+          "prompt": "Compare the phone compass heading with the verified destination bearing.",
+          "response": "MISALIGNED: phone 90.0 degrees, destination 0.0 degrees, difference 90.0 degrees",
+          "model": "deterministic-compass",
+          "success": true
+        },
+        {
+          "name": "proximity_gate",
+          "prompt": "Resolve \\"McDonald's\\" near the user's coordinates and use exact panorama matching only within 250 meters plus the phone's reported GPS error.",
+          "response": "EXACT: 50 meters",
+          "model": "google-places",
+          "success": true
+        },
+        {
+          "name": "panorama_current_view_match",
+          "panoId": "outdoor-pano",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "response": "MOSTLY_GROUND",
+          "model": "gpt-4o-mini",
+          "success": false,
+          "error": "Panorama could not independently match the current view.",
+          "tokenCount": 10
+        },
+        {
+          "name": "compass_current_heading",
+          "prompt": "Record the phone compass heading independently. This is the only source permitted to control turn direction.",
+          "response": "90 DEG",
+          "parsedHeading": 90,
+          "model": "device-compass",
+          "success": true
+        },
+        {
+          "name": "heading_source_comparison",
+          "prompt": "Compare the independent compass and panorama headings without changing navigation guidance.",
+          "response": "NOT_COMPARABLE",
+          "model": "deterministic-comparison",
+          "success": false,
+          "error": "Both heading sources were not available."
+        },
+        {
+          "name": "turn_safety_gate",
+          "prompt": "Require sufficient evidence before any precise turn.",
+          "response": "photo_mostly_ground",
+          "model": "deterministic-safety-policy",
+          "success": false
+        }
+      ],
+      "runKind": "field",
+      "requestPath": "/api/last-meters",
+      "userPhoto": "<photo data URL>",
+      "finalOutput": "I found McDonald's at 10 Test Street. From where you took the photo, it is about 150 feet away in a straight line. Your photo shows mostly the ground, so I cannot confirm which way you are facing. Stay where you are and keep facing the same way. Raise your phone to chest level, point the back camera straight ahead, and take another photo.",
+      "success": false,
+      "error": "turn_withheld"
+    }
+  ],
+  "reviewPanoramas": []
+}
+`;
+
+exports[`Last Meters exit: photo_mostly_ground (strict policy) 1`] = `
+{
+  "answer": {
+    "kind": "response",
+    "status": 200,
+    "body": {
+      "output": "Your photo shows mostly the ground, so I cannot confirm which way you are facing. Stay where you are and keep facing the same way. Raise your phone to chest level, point the back camera straight ahead, and take another photo.",
+      "testLogId": "trial-1",
+      "warning": "turn_withheld",
+      "safetyReasons": [
+        "photo_mostly_ground"
+      ],
+      "guidanceKind": "withheld",
+      "targetHeading": null,
+      "pipelineVersion": "3.0.0-safety-gated"
+    },
+    "testLogId": "trial-1"
+  },
+  "trials": [
+    {
+      "replayInput": {
+        "schemaVersion": 1,
+        "receivedAt": 1793102400000,
+        "lat": 40.7,
+        "lng": -74,
+        "destination": "McDonald's",
+        "heading": 90,
+        "gpsAccuracyMeters": 14,
+        "compassAccuracyLevel": 3,
+        "sensors": {
+          "photoCapturedAt": 1793102400000,
+          "positionTimestamp": 1793102400000,
+          "headingTimestamp": 1793102400000,
+          "headingReference": "true",
+          "latestPosition": {
+            "lat": 40.7,
+            "lng": -74,
+            "accuracy": 14,
+            "timestamp": 1793102400000
+          },
+          "latestHeading": 90,
+          "latestHeadingTimestamp": 1793102400000,
+          "latestHeadingReference": "true"
+        },
+        "originalPhotoSha256": "<photo hash>",
+        "photoRepresentation": "stored-compressed"
+      },
+      "safetyReasons": [
+        "photo_mostly_ground"
+      ],
+      "walkingEvidence": {
+        "verified": false,
+        "reason": "walking_route_not_checked"
+      },
+      "confidenceMethod": "heuristic-not-calibrated",
+      "destination": "McDonald's",
+      "destinationQuery": "McDonald's",
+      "lat": 40.7,
+      "lng": -74,
+      "panoramaPhoto": "<photo data URL>",
+      "panoramaDate": "2025-01",
+      "panoramaStatus": "OK",
+      "panoramaValidation": [
+        {
+          "panoId": "outdoor-pano",
+          "status": "accepted",
+          "distanceMeters": 0,
+          "reason": "Visual check classified the camera surroundings as outdoor."
+        }
+      ],
+      "panoramaSource": "pipeline",
+      "panoId": "outdoor-pano",
+      "panoramaCopyright": "Google",
+      "panoramaAgeYears": 1.75,
+      "panoramaHeadings": [
+        0,
+        22.5,
+        45,
+        67.5,
+        90,
+        112.5,
+        135,
+        157.5,
+        180,
+        202.5,
+        225,
+        247.5,
+        270,
+        292.5,
+        315,
+        337.5
+      ],
+      "placeCandidates": [
+        {
+          "placeId": "mcdonalds",
+          "name": "McDonald's",
+          "address": "10 Test Street",
+          "distanceMeters": 50,
+          "types": [
+            "restaurant"
+          ],
+          "relevant": true,
+          "source": "nearby"
+        }
+      ],
+      "placesSearches": [
+        "nearby"
+      ],
+      "gpsAllowanceMeters": 0,
+      "exactGateWidened": false,
+      "entranceSource": "geocoding_entrance",
+      "entranceLat": 40.70045,
+      "entranceLng": -74,
+      "besideBuilding": false,
+      "dataSources": [
+        "google_places",
+        "google_building_entrances",
+        "phone_gps",
+        "phone_compass",
+        "street_view_panorama"
+      ],
+      "destinationPlaceName": "McDonald's",
+      "destinationPlaceAddress": "10 Test Street",
+      "destinationTypes": [
+        "restaurant"
+      ],
+      "destinationDistanceMeters": 50.03771698934224,
+      "gpsAccuracyMeters": 14,
+      "compassAccuracyLevel": 3,
+      "destinationBearing": 0,
+      "deviceHeading": 90,
+      "headingDifferenceDegrees": 90,
+      "headingAligned": false,
+      "compassHeading": 90,
+      "destinationReferenceUsed": false,
+      "navigationMode": "exact",
+      "currentHeading": 90,
+      "steps": [
+        {
+          "name": "input_classification",
+          "prompt": "Decide whether the Last Meters input names a place or asks a question.",
+          "response": "DESTINATION: \\"McDonald's\\"",
+          "model": "deterministic-parser",
+          "success": true
+        },
+        {
+          "name": "destination_candidates",
+          "prompt": "Rank Google Places candidates within 500 meters by business-name match, explicit address consistency and distance; retain equally plausible branches under GPS uncertainty.",
+          "response": "Searches: nearby; 1 raw results\\n1. McDonald's - 10 Test Street - 50 m",
+          "model": "google-places",
+          "success": true
+        },
+        {
+          "name": "building_entrances",
+          "prompt": "Use the Google Geocoding building entrance nearest the user instead of the single map pin.",
+          "response": "NEAREST_ENTRANCE: 50 meters (1 listed)",
+          "model": "google-geocoding",
+          "success": true
+        },
+        {
+          "name": "heading_alignment",
+          "prompt": "Compare the phone compass heading with the verified destination bearing.",
+          "response": "MISALIGNED: phone 90.0 degrees, destination 0.0 degrees, difference 90.0 degrees",
+          "model": "deterministic-compass",
+          "success": true
+        },
+        {
+          "name": "proximity_gate",
+          "prompt": "Resolve \\"McDonald's\\" near the user's coordinates and use exact panorama matching only within 250 meters plus the phone's reported GPS error.",
+          "response": "EXACT: 50 meters",
+          "model": "google-places",
+          "success": true
+        },
+        {
+          "name": "panorama_current_view_match",
+          "panoId": "outdoor-pano",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "response": "MOSTLY_GROUND",
+          "model": "gpt-4o-mini",
+          "success": false,
+          "error": "Panorama could not independently match the current view.",
+          "tokenCount": 10
+        },
+        {
+          "name": "compass_current_heading",
+          "prompt": "Record the phone compass heading independently. This is the only source permitted to control turn direction.",
+          "response": "90 DEG",
+          "parsedHeading": 90,
+          "model": "device-compass",
+          "success": true
+        },
+        {
+          "name": "heading_source_comparison",
+          "prompt": "Compare the independent compass and panorama headings without changing navigation guidance.",
+          "response": "NOT_COMPARABLE",
+          "model": "deterministic-comparison",
+          "success": false,
+          "error": "Both heading sources were not available."
+        },
+        {
+          "name": "turn_safety_gate",
+          "prompt": "Require sufficient evidence before any precise turn.",
+          "response": "photo_mostly_ground",
+          "model": "deterministic-safety-policy",
+          "success": false
+        }
+      ],
+      "runKind": "field",
+      "requestPath": "/api/last-meters",
+      "userPhoto": "<photo data URL>",
+      "finalOutput": "Your photo shows mostly the ground, so I cannot confirm which way you are facing. Stay where you are and keep facing the same way. Raise your phone to chest level, point the back camera straight ahead, and take another photo.",
+      "success": false,
+      "error": "turn_withheld"
+    }
+  ],
+  "reviewPanoramas": []
+}
+`;
+
 exports[`Last Meters exit: precise turn (mobile policy) 1`] = `
 {
   "answer": {
@@ -4623,7 +5068,7 @@ exports[`Last Meters exit: precise turn (mobile policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -4948,7 +5393,7 @@ exports[`Last Meters exit: precise turn (strict policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "90",
           "parsedHeading": 90,
           "model": "gpt-4o-mini",
@@ -5462,7 +5907,7 @@ exports[`Last Meters exit: turn checks withhold the turn (mobile policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "NOT_VISIBLE",
           "model": "gpt-4o-mini",
           "success": false,
@@ -5793,7 +6238,7 @@ exports[`Last Meters exit: turn checks withhold the turn (strict policy) 1`] = `
         {
           "name": "panorama_current_view_match",
           "panoId": "outdoor-pano",
-          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, or NOT_VISIBLE. Do not reply with the VIEW number.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
+          "prompt": "You will receive 16 distinct, non-overlapping panorama images labeled with their center headings at 22.5-degree intervals, followed by a user's photo. Identify which single panorama segment confidently matches the center of the user's photo. Compare stable building geometry, windows, and street layout; do not rely on a repeated chain-store logo alone. Return NOT_VISIBLE for indoor imagery or ambiguous matches across multiple directions.\\nReply with exactly one heading token: 0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5, NOT_VISIBLE, or MOSTLY_GROUND. Do not reply with the VIEW number.\\nUse MOSTLY_GROUND when the user's photo shows mostly the ground, such as pavement or feet, with too little of the buildings or street to match.\\nUse NOT_VISIBLE when the photo is blurry, blank, obstructed, or cannot be confidently matched. Do not return business names or explanations.",
           "response": "NOT_VISIBLE",
           "model": "gpt-4o-mini",
           "success": false,

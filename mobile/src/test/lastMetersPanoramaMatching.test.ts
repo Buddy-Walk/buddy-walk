@@ -574,6 +574,30 @@ test("matching keeps the distant unmatched view when the next panorama also miss
   assert.equal(row.panoId, "pano-1");
 });
 
+test("matching asks for a photo at chest level when the user's photo shows mostly the ground", async t => {
+  const { result, prompts, audits, saved } = await match(t, world({
+    panoramaDates: ["2025-01", "2025-02"],
+    panoramaLocations: [OFFSET_CAMERA, USER],
+    vision: { currentView: ["MOSTLY_GROUND", "90"], destination: ["0", "0"], reference: ["NOT_VISIBLE"], signText: ["NO_TEXT"] },
+  }));
+
+  const body = exitBody(result);
+  assert.deepEqual(
+    { warning: body.warning, safetyReasons: body.safetyReasons, targetHeading: body.targetHeading },
+    { warning: "turn_withheld", safetyReasons: ["photo_mostly_ground"], targetHeading: null },
+  );
+  assert.equal(body.output,
+    "Your photo shows mostly the ground, so I cannot confirm which way you are facing. " +
+    "Stay where you are and keep facing the same way. " +
+    "Raise your phone to chest level, point the back camera straight ahead, and take another photo.");
+  assert.deepEqual(prompts.filter(prompt => prompt === "currentView"), ["currentView"],
+    "a photo of the ground is retaken, not matched against another camera");
+  assert.equal(audits.some(audit => audit.status === "current_view_not_matched"), false);
+  const row = await saved();
+  assert.deepEqual(row.safetyReasons, ["photo_mostly_ground"]);
+  assert.equal(row.steps.some((step: any) => step.name === "target_store_match"), false, "Step 2's answer is never read");
+});
+
 const entranceReply = (changes: Partial<EntranceAssessment> = {}) => JSON.stringify({
   storefrontMatches: true, panoramaEntrance: "VISIBLE", photoEntrance: "VISIBLE", sameEntrance: true,
   appearanceChanged: false, entranceHeading: 0, obstruction: "none", ...changes,
