@@ -361,6 +361,22 @@ test("Last Meters explicit address rejects a nearer wrong branch and an unrelate
   assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right"]);
 });
 
+test("Last Meters matches a named street anywhere in the address, and an area never rules a place out", () => {
+  const rank = (query: string, ...places: ReturnType<typeof hybridPlace>[]) =>
+    rankLastMetersDestinationCandidates(places, hybridOrigin, query).map(candidate => candidate.place_id);
+  const seventh = hybridPlace("seventh", "Starbucks", 20, "200 7th Ave, New York");
+  const eighth = hybridPlace("eighth", "Starbucks", 60, "250 8th Avenue, New York");
+  for (const query of ["Starbucks 8th Avenue", "Starbucks on 8th Ave", "Starbucks, 8th Avenue"]) {
+    assert.deepEqual(rank(query, seventh, eighth), ["eighth"], query);
+    assert.deepEqual(rank(query, seventh), [], `${query} never selects a branch on another street`);
+  }
+  for (const query of ["Target, Tribeca", "Target, New York, NY"]) {
+    assert.deepEqual(rank(query, hybridPlace("main", "Target", 25)), ["main"], query);
+  }
+  // Without a business name, only a full address can pick a place.
+  for (const query of ["14th Street", ", Tribeca"]) assert.deepEqual(rank(query, hybridPlace("any", "Target", 25, "10 14th St")), [], query);
+});
+
 test("Last Meters does not discard an explicit unit number", () => {
   const ranked = rankLastMetersDestinationCandidates([
     hybridPlace("unit1", "Target", 10, "255 Greenwich St Suite 1"),

@@ -82,12 +82,22 @@ export function lastMetersNameMatch(candidate: Pick<NearbyPlaceCandidate, "name"
   return { category: "weak", relevant: isNearbyPlaceCandidateRelevant({ name: "", types: candidate.types }, query) };
 }
 
+/** A door number points to one building. The number in a street's name, such as 8th, does not. */
+function hasDoorNumber(address: string): boolean {
+  return /^\d+(?!\d|(?:st|nd|rd|th)\b)/i.test(address);
+}
+/** Street words after `addressKey`. A leading "st" is usually Saint. */
+const STREET_NAME = /\b(?:ave|rd|blvd|dr|ln|pl|pkwy|broadway|bowery)\b| st\b/;
+
 export function lastMetersAddressMatches(candidate: Pick<NearbyPlaceCandidate, "vicinity" | "formatted_address">, explicitAddress: string): boolean {
   if (!explicitAddress) return true;
   const expected = addressKey(explicitAddress);
-  return !!expected && [candidate.vicinity, candidate.formatted_address].some(address => {
-    const actual = addressKey(address || "");
-    return actual === expected || actual.startsWith(`${expected} `);
+  const numbered = hasDoorNumber(explicitAddress);
+  // Listed addresses often leave out an area such as Tribeca, so it rules nothing out.
+  if (!numbered && !STREET_NAME.test(expected)) return true;
+  return [candidate.vicinity, candidate.formatted_address].some(address => {
+    const actual = ` ${addressKey(address || "")} `;
+    return numbered ? actual.startsWith(` ${expected} `) : actual.includes(` ${expected} `);
   });
 }
 
@@ -102,7 +112,7 @@ export function rankLastMetersDestinationCandidates(candidates: NearbyPlaceCandi
   const parts = splitLastMetersDestinationQuery(query);
   return selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
     !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate) && lastMetersAddressMatches(candidate, parts.address)
-    && (parts.name ? lastMetersNameMatch(candidate, parts.name).relevant : !!parts.address)), origin, LAST_METERS_DESTINATION_RADIUS_METERS)
+    && (parts.name ? lastMetersNameMatch(candidate, parts.name).relevant : hasDoorNumber(parts.address))), origin, LAST_METERS_DESTINATION_RADIUS_METERS)
     .sort((a, b) => NAME_ORDER[lastMetersNameMatch(a, parts.name).category] - NAME_ORDER[lastMetersNameMatch(b, parts.name).category]
       || a.distanceMeters - b.distanceMeters || a.place_id!.localeCompare(b.place_id!, "en"));
 }
