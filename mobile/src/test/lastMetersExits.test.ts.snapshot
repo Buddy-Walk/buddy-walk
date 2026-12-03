@@ -5785,6 +5785,36 @@ exports[`Last Meters exit: turn checks withhold the turn (mobile policy) 1`] = `
           "status": "accepted",
           "distanceMeters": 0,
           "reason": "Visual check classified the camera surroundings as outdoor."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "current_view_not_matched",
+          "reason": "The photo did not match this camera; trying a distinct nearby outdoor panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
         }
       ],
       "panoramaSource": "pipeline",
@@ -6123,6 +6153,36 @@ exports[`Last Meters exit: turn checks withhold the turn (strict policy) 1`] = `
           "status": "accepted",
           "distanceMeters": 0,
           "reason": "Visual check classified the camera surroundings as outdoor."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "current_view_not_matched",
+          "reason": "The photo did not match this camera; trying a distinct nearby outdoor panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
+        },
+        {
+          "panoId": "outdoor-pano",
+          "status": "duplicate",
+          "reason": "Already evaluated this panorama."
         }
       ],
       "panoramaSource": "pipeline",

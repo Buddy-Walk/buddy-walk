@@ -35,7 +35,7 @@ Search the original position and four points offset 30 m north/east/south/west, 
 
 Destination-reference selection uses the same validation gate; sign close-ups reuse the already validated main panorama ID. In exact mode, exhaustion of the main panorama search withholds precise turns and entrance directions. Approach/aligned responses remain map/compass-only and do not depend on the background panorama.
 
-If an outdoor panorama passes scene validation but fails destination matching, try a distinct nearby panorama within the same main-search budget. At most three main candidates are evaluated in total, including rejected indoor candidates. Each matched-view and target-match step records its panorama ID. The dashboard uses the last attempt for module summaries. Source dates and per-step durations remain in the log; parallel durations must not be summed as wall-clock latency.
+If an outdoor panorama passes scene validation but fails destination matching, try a distinct nearby panorama within the same main-search budget. Do the same when a clear user photo does not match the panorama, however close its camera is, before asking for another photo; a photo of mostly the ground is retaken instead. A Team console retry pinned to one panorama never moves on. At most three main candidates are evaluated in total, including rejected indoor candidates. Each matched-view and target-match step records its panorama ID. The dashboard uses the last attempt for module summaries. Source dates and per-step durations remain in the log; parallel durations must not be summed as wall-clock latency.
 
 At close range inside GPS uncertainty, compass/map agreement changes the wording but never proves the door is directly ahead. Keep the user's orientation without inventing a turn, and explicitly say that the entrance is unconfirmed.
 
@@ -45,7 +45,7 @@ This is a model-based safeguard, not a guarantee of scene classification accurac
 | --- | --- |
 | Google Places cannot verify a local destination | Ask for a more specific destination or address. |
 | Destination is too far away | Use rough approach guidance only; skip vision. |
-| User photo cannot match panorama | Continue only with the compass; lower confidence. |
+| User photo cannot match panorama | Try a distinct nearby panorama first. If none matches, withhold the turn and say the facing direction is unconfirmed. |
 | User photo shows mostly the ground | Withhold the turn. Ask the traveler to keep facing the same way and take another photo at chest level, with the back camera pointed straight ahead. |
 | Compass missing | Do not calculate a turn. Capture the panorama result for research only. |
 | No panorama passes outdoor validation | Withhold precise turns and entrance directions; report uncertainty. |
