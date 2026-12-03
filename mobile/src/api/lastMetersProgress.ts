@@ -12,6 +12,17 @@ function responseBody(status: number, body: unknown): Record<string, unknown> {
     : `Request failed with status code ${status}`);
 }
 
+const CONNECTION_ENDED = 'The Last Meters connection ended before a result. Please try again.';
+
+/** A line that can't be read was cut off. Report that instead of reading out the JSON error. */
+function parseLine(line: string) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    throw new Error(CONNECTION_ENDED);
+  }
+}
+
 async function readProgress(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
@@ -30,7 +41,7 @@ async function readProgress(
       if (done) lines.push(pending);
       for (const line of lines) {
         if (!line.trim()) continue;
-        const event = JSON.parse(line);
+        const event = parseLine(line);
         if (event?.type === 'module_started' && isLastMetersModule(event.module)) {
           onProgress({ type: 'module_started', module: event.module });
         } else if (event?.type === 'result' && Number.isInteger(event.status) &&
@@ -39,7 +50,7 @@ async function readProgress(
           return responseBody(event.status, event.body);
         }
       }
-      if (done) throw new Error('The Last Meters connection ended before a result. Please try again.');
+      if (done) throw new Error(CONNECTION_ENDED);
     }
   } finally {
     void reader.cancel().catch(() => {});
