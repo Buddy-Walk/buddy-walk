@@ -340,6 +340,29 @@ test("Last Meters exact business wins over nearer subsidiaries without merging t
   assert.equal(rankLastMetersDestinationCandidates(ranked, hybridOrigin, "Target Mobile")[0].place_id, "mobile");
 });
 
+test("Last Meters matches a one-digit number in the request with the same number as a word in the name", () => {
+  for (const [query, name, category] of [
+    ["5 Guys", "Five Guys", "strong"], ["1 World Trade Center", "One World Trade Center", "strong"],
+    ["1 World Observatory", "One World Observatory", "strong"], ["2 Bros Pizza", "Two Bros Pizza", "strong"],
+    ["4 Seasons Hotel", "Four Seasons Hotel New York Downtown", "partial"],
+    ["5 Guys Terminal 4", "Five Guys Terminal 4", "strong"], ["5 Guys Terminal Four", "Five Guys Terminal Four", "strong"],
+  ] as const) assert.deepEqual(lastMetersNameMatch({ name }, query), { category, relevant: true }, `${query} is ${name}`);
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  words.forEach((word, number) => words.forEach((_, digit) => {
+    assert.equal(lastMetersNameMatch({ name: `Pier ${word}` }, `Pier ${digit}`).relevant, digit === number, `Pier ${digit} and Pier ${word}`);
+  }));
+  // The rest must be the same words in the same order, with nothing left out. A number alone is not enough.
+  for (const [query, name] of [
+    ["7 World Trade Center", "One World Trade Center"], ["2 Boots Pizza", "Two Bros Pizza"], ["1 World", "One Worldwide Plaza"],
+    ["Cafe 1", "Capital One Café"], ["1 World Trade Center", "One World"], ["1", "One World Trade Center"],
+  ]) assert.deepEqual(lastMetersNameMatch({ name }, query), { category: "weak", relevant: false }, `${query} is not ${name}`);
+  // The right place wins over a nearer one without the number.
+  const ranked = rankLastMetersDestinationCandidates([
+    hybridPlace("no-number", "World Trade Center", 50), hybridPlace("right", "One World Trade Center", 120),
+  ], hybridOrigin, "1 World Trade Center");
+  assert.deepEqual(ranked.map(candidate => candidate.place_id), ["right", "no-number"]);
+});
+
 test("Last Meters orders comparable names by distance and keeps separate same-address identities", () => {
   const ranked = rankLastMetersDestinationCandidates([hybridPlace("far", "Target", 50), hybridPlace("near", "Target", 25)], hybridOrigin, "Target");
   assert.deepEqual(ranked.map(candidate => candidate.place_id), ["near", "far"]);
