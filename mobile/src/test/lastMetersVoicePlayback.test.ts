@@ -138,6 +138,7 @@ function screen(reply: Reply) {
     context.capturedPhotoHeadingRef = { current: 90 };
     context.capturedPhotoHeadingAccuracyRef = { current: 3 };
     context.headingRef = { current: 90 };
+    context.headingAccuracyRef = { current: 3 };
     context.headingTimestampRef = { current: now };
     context.headingReferenceRef = { current: 'true' };
     context.capturedSensorMetadataRef = { current: {
@@ -245,6 +246,22 @@ test('invalid capture GPS keeps the existing recapture behavior without duplicat
   assert.equal(s.context.aiResponse, RECAPTURE_MESSAGE);
   assert.deepEqual(s.spoken, [RECAPTURE_MESSAGE]);
 });
+
+for (const gps of ['live', 'lost']) {
+  test(`the request includes the latest compass accuracy when GPS is ${gps}`, async () => {
+    const s = screen({ output: '' });
+    let sent: { compassAccuracyLevel?: number; sensors?: { latestHeadingAccuracyLevel?: number | null } } = {};
+    s.context.sendLastMetersRequest = async (data: typeof sent) => {
+      sent = data;
+      return { output: 'Turn withheld.', guidanceKind: 'withheld' };
+    };
+    s.context.headingAccuracyRef.current = 1; // It dropped after the photo.
+    if (gps === 'lost') s.context.locationRef.current = null;
+    await s.handle();
+    assert.equal(sent.sensors?.latestHeadingAccuracyLevel, 1);
+    assert.equal(sent.compassAccuracyLevel, 3, 'the photo keeps its own accuracy');
+  });
+}
 
 test('a cancelled request cannot speak its late response', async () => {
   const s = screen({ output: 'Unused.' });
