@@ -110,6 +110,50 @@ test("composeGuidance tells the user to turn in place when the photo shows no re
   );
 });
 
+test("composeGuidance says the turn once when the landmarks repeat it", async t => {
+  // Field Trials show the model opening its landmarks with the turn, despite the prompt.
+  const reply = "Turn 90 degrees to your left. You will find a wall edge to your left and a curb nearby.";
+  const { guidance, saved } = await compose(t, reply);
+
+  assert.equal(
+    guidance.finalOutput,
+    "Turn 90 degrees to your left. After turning, McDonald's is about 150 feet away in that direction. " +
+      "Continue with your primary navigation. Landmarks: You will find a wall edge to your left and a curb nearby. " +
+      "Entrance accessibility has not been verified.  Source: Google Maps and Street View imagery from 2025-01.",
+  );
+  // The Trial keeps the model's own words.
+  const row = await saved();
+  assert.deepEqual(row.steps.map((step: any) => [step.response, step.success]), [[reply, true]]);
+});
+
+test("composeGuidance takes the turn out of the landmarks wherever the model repeats it", async t => {
+  const replies: Array<[string, string, Partial<GuidanceInput>?]> = [
+    ["in other case and spacing", `turn 90 degrees  to your LEFT. ${LANDMARKS}`],
+    ["after the landmarks", `${LANDMARKS} Turn 90 degrees to your left.`],
+    ["as a two-sentence turn", `No turn needed. Keep facing forward. ${LANDMARKS}`, { turnHeading: 0 }],
+  ];
+  for (const [name, reply, changes] of replies) {
+    await t.test(name, async st => {
+      const { guidance } = await compose(st, reply, changes);
+
+      assert.ok(guidance.finalOutput.includes(` Landmarks: ${LANDMARKS} `), guidance.finalOutput);
+      const said = guidance.finalOutput.toLowerCase().split(guidance.turnInstruction.toLowerCase()).length - 1;
+      assert.equal(said, 1, guidance.finalOutput);
+    });
+  }
+});
+
+test("composeGuidance treats a reply that only repeats the turn as no landmark", async t => {
+  const { guidance, saved } = await compose(t, "Turn 90 degrees to your left.");
+
+  assert.match(guidance.finalOutput, / Landmarks: No reliable physical landmark was identified\. /);
+  const row = await saved();
+  assert.deepEqual(
+    row.steps.map((step: any) => [step.response, step.success, step.error]),
+    [["Turn 90 degrees to your left.", false, "No reliable physical landmark was identified."]],
+  );
+});
+
 test("composeGuidance shows the destination reference photo as dated historical context", async t => {
   const reference = {
     photo: "data:image/jpeg;base64,REFERENCE", date: "2025-06", status: "OK",
