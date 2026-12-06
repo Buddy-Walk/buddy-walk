@@ -36,12 +36,13 @@ export const LAST_METERS_STATUS = {
   new_test_accessible: "New test started. Previous question, answer, and AI memory cleared.",
 } as const;
 
+/** Keep these short. A line still playing makes the next one wait, and the answer cuts it off. */
 export const LAST_METERS_VOICE_PROMPTS = {
   preCheck: 'Checking your location and destination.',
   currentViewMatch: 'Matching your photo with nearby Street View images.',
   destinationMatch: 'Locating your destination in the surrounding area.',
-  turnDecision: 'Checking the reliability of your navigation directions.',
-  guidance: 'Preparing your navigation instructions.',
+  turnDecision: 'Checking your directions.',
+  guidance: 'Preparing your instructions.',
 } satisfies Record<LastMetersModule, string>;
 
 const waitingText = {
@@ -53,6 +54,7 @@ const waitingText = {
 const fixedText = {
   ...LAST_METERS_STATUS,
   ...waitingText,
+  matches_started: "Matching your photo and locating your destination.",
   cancelled: "Last Meters cancelled.",
   timeout: "Last Meters took too long to answer. The server may be busy. Take a new photo and try again.",
   recapture_required: RECAPTURE_MESSAGE,
@@ -65,7 +67,11 @@ export type LastMetersResultVoiceEvent =
   | { type: 'timeout' }
   | { type: 'error'; message?: string };
 
-export type LastMetersProgressVoiceEvent = LastMetersProgressEvent | { type: keyof typeof waitingText };
+export type LastMetersProgressVoiceEvent =
+  | LastMetersProgressEvent
+  /** `currentViewMatch` and `destinationMatch` run in parallel, so they can share one line. */
+  | { type: 'matches_started' }
+  | { type: keyof typeof waitingText };
 type RequestVoiceEvent = LastMetersProgressVoiceEvent | LastMetersResultVoiceEvent | { type: 'cancelled' };
 
 export type LastMetersVoiceEvent =
@@ -105,6 +111,7 @@ export function getLastMetersVoicePriority(event: RequestVoiceEvent) {
     case 'error':
       return 3;
     case 'module_started':
+    case 'matches_started':
       return 2;
     case 'initial_wait':
     case 'continued_wait':

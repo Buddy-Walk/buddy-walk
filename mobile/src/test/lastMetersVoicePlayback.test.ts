@@ -108,6 +108,7 @@ function screen(reply: Reply) {
     SLOW_RESPONSE_HINT_MS: hintDelay('SLOW_RESPONSE_HINT_MS'),
     speakContent: (text: string) => spoken.push(text),
     speak: (text: string) => statuses.push(text),
+    onSpeechEnd: () => () => {},
     stopSpeaking: async () => { stopCount++; speaking = false; },
     isSpeaking: async () => speaking,
     AccessibilityInfo: { announceForAccessibility: (text: string) => statuses.push(text) },
@@ -433,7 +434,7 @@ function waitingScreen(t: TestContext) {
     },
   });
   Object.assign(s.context, {
-    Date, setTimeout, clearTimeout, speakProgressIfIdle: voice.speakProgressIfIdle,
+    Date, setTimeout, clearTimeout, speakProgressIfIdle: voice.speakProgressIfIdle, onSpeechEnd: voice.onSpeechEnd,
     speakContent: voice.speakText, speak: voice.speakText, stopSpeaking: voice.stopSpeaking,
   });
   const begin = () => {
@@ -560,22 +561,86 @@ test('all five real module events have distinct prompts, with duplicates suppres
   assert.deepEqual(s.events, [...Object.values(LAST_METERS_VOICE_PROMPTS), 'Verified details.']);
 });
 
-test('concurrent B and C start events share one utterance without a queue', async t => {
+const bothMatches = getLastMetersVoiceText({ type: 'matches_started' });
+
+test('concurrent B and C start events share one utterance, and D waits for it to finish', async t => {
   const s = waitingScreen(t);
   const run = s.begin();
   run.startModule('destinationMatch');
   run.startModule('currentViewMatch');
   await s.tick(120);
   run.startModule('turnDecision'); // Playback is occupied.
-  await s.tick(120);
+  await s.tick(3000);
+  assert.deepEqual(s.events, [bothMatches]);
   await s.finishSpeech();
-  await s.tick(5000);
+  assert.deepEqual(s.events, [bothMatches, LAST_METERS_VOICE_PROMPTS.turnDecision]);
+  await s.finishSpeech();
   run.answer({ output: 'Verified details.' }); await run.done; await s.tick(20000);
-  assert.deepEqual(s.events, [
-    `${LAST_METERS_VOICE_PROMPTS.currentViewMatch} ${LAST_METERS_VOICE_PROMPTS.destinationMatch}`,
-    'Verified details.',
-  ]);
+  assert.deepEqual(s.events, [bothMatches, LAST_METERS_VOICE_PROMPTS.turnDecision, 'Verified details.']);
 });
+
+test('the first module waits for the spoken destination to be confirmed', async t => {
+  const s = waitingScreen(t);
+  const confirmation = getLastMetersVoiceText({ type: 'destination_confirmed', destination: 'Target' });
+  s.context.speak(confirmation);
+  const run = s.begin();
+  run.startModule('preCheck');
+  await s.tick(120);
+  await s.tick(3000);
+  assert.deepEqual(s.events, [confirmation]);
+  await s.finishSpeech();
+  await s.finishSpeech();
+  await s.tick(1000);
+  assert.deepEqual(s.events, [confirmation, LAST_METERS_VOICE_PROMPTS.preCheck]);
+  run.answer({ output: 'Verified.' }); await run.done;
+});
+
+test('while speech is busy a newer module replaces the one waiting, and B and C still share a line', async t => {
+  const s = waitingScreen(t);
+  const run = s.begin();
+  s.context.speakAnswer('Replayed answer.');
+  run.startModule('preCheck'); await s.tick(500);
+  run.startModule('currentViewMatch'); await s.tick(500);
+  run.startModule('destinationMatch'); await s.tick(500);
+  assert.deepEqual(s.events, ['Replayed answer.']);
+  await s.finishSpeech();
+  run.startModule('turnDecision'); await s.tick(500);
+  run.startModule('guidance'); await s.tick(500);
+  await s.finishSpeech();
+  assert.deepEqual(s.events, ['Replayed answer.', bothMatches, LAST_METERS_VOICE_PROMPTS.guidance]);
+  await s.finishSpeech(); await s.tick(1000);
+  run.answer({ output: 'Verified.' }); await run.done; await s.tick(20000);
+  assert.deepEqual(s.events.slice(3), ['Verified.']);
+});
+
+test('stopping speech does not start the module waiting behind it', async t => {
+  const s = waitingScreen(t);
+  const run = s.begin();
+  run.startModule('preCheck'); await s.tick(120);
+  run.startModule('currentViewMatch'); await s.tick(120);
+  await s.context.stopSpeaking();
+  await s.tick(1000);
+  const { preCheck, turnDecision } = LAST_METERS_VOICE_PROMPTS;
+  assert.deepEqual(s.events, [preCheck, 'Stopped: ' + preCheck]);
+  run.startModule('turnDecision'); await s.tick(120);
+  assert.deepEqual(s.events.slice(2), [turnDecision]);
+  run.answer({ output: 'Verified.' }); await run.done;
+});
+
+for (const end of ['answer', 'cancel'] as const) {
+  test(`a module waiting for speech to finish is dropped on ${end}`, async t => {
+    const s = waitingScreen(t);
+    const run = s.begin();
+    s.context.speakAnswer('Replayed answer.');
+    run.startModule('preCheck'); await s.tick(120);
+    if (end === 'answer') run.answer({ output: 'Verified.' });
+    else { await s.handle(); run.answer({ output: 'Late answer.' }); }
+    await run.done; s.flush(); await nextTurn();
+    await s.finishSpeech(); await s.tick(20000);
+    assert.deepEqual(s.events, ['Replayed answer.', 'Stopped: Replayed answer.',
+      end === 'answer' ? 'Verified.' : 'Last Meters cancelled.']);
+  });
+}
 
 for (const safety of [false, true]) {
   test(`module speech yields to the ${safety ? 'safety recovery' : 'validated result'} and discards pending prompts`, async t => {
@@ -670,6 +735,64 @@ test('the long reminder is still available after an earlier module and a quiet i
   await s.tick(1380); await s.tick(3000); await s.tick(4500);
   assert.deepEqual(s.events, [LAST_METERS_VOICE_PROMPTS.preCheck, longHint]);
   run.answer({ output: 'Verified.' }); await run.done;
+});
+
+test('a module announced just before the long reminder delays it', async t => {
+  const s = waitingScreen(t);
+  const run = s.begin();
+  s.context.speakAnswer('Replayed answer.');
+  await s.tick(1500); await s.tick(3000);
+  run.startModule('preCheck'); await s.tick(1000);
+  await s.finishSpeech(); // preCheck is announced 5.5 seconds into the request.
+  await s.finishSpeech();
+  await s.tick(3500);
+  const heard = ['Replayed answer.', LAST_METERS_VOICE_PROMPTS.preCheck];
+  assert.deepEqual(s.events, heard);
+  await s.tick(4500);
+  assert.deepEqual(s.events, [...heard, longHint]);
+  await s.finishSpeech(); await s.tick(4500); await s.tick(4500);
+  assert.deepEqual(s.events, [...heard, longHint]); // It still plays only once.
+  run.answer({ output: 'Verified.' }); await run.done;
+});
+
+test('at a realistic pace, every module is heard after a spoken destination', async t => {
+  const s = waitingScreen(t);
+  let lines = 0;
+  let readingMs = 0;
+  // Wait only for promises: turning the event loop could clear the mocked timers.
+  const settle = async () => { for (let i = 0; i < 20; i++) await null; };
+  /** Passes time. Each line lasts about as long as a text-to-speech voice takes to read it. */
+  const pass = async (ms: number) => {
+    for (; ms > 0; ms -= 100) {
+      if (s.events.length > lines) {
+        lines = s.events.length;
+        readingMs = 1000 + 400 * s.events[lines - 1].split(' ').length;
+      }
+      t.mock.timers.tick(100);
+      await settle();
+      readingMs -= 100;
+      if (readingMs === 0) {
+        void s.finishSpeech();
+        await settle();
+      }
+    }
+  };
+  const confirmation = getLastMetersVoiceText({ type: 'destination_confirmed', destination: 'Target' });
+  s.context.speak(confirmation);
+  await settle();
+  const run = s.begin();
+  // These times follow recorded Trials, except D and E, which are estimates.
+  await pass(400); run.startModule('preCheck');
+  await pass(11_200); run.startModule('destinationMatch'); run.startModule('currentViewMatch');
+  await pass(4200); run.startModule('turnDecision');
+  await pass(400); run.startModule('guidance');
+  await pass(3500);
+  run.answer({ output: 'Verified.' }); await run.done; s.flush(); await settle();
+  const { preCheck, turnDecision, guidance } = LAST_METERS_VOICE_PROMPTS;
+  assert.deepEqual(s.events, [
+    confirmation, preCheck, longHint, 'Stopped: ' + longHint, bothMatches, turnDecision,
+    guidance, 'Stopped: ' + guidance, 'Verified.',
+  ]);
 });
 
 test('cancellation keeps the previous replay target even after a late result', async t => {

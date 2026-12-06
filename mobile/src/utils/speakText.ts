@@ -18,6 +18,7 @@ let activeWebAudio: HTMLAudioElement | null = null;
 let speakGeneration = 0;
 // Includes audio setup, when the device may still report silence.
 let activeSpeechGeneration: number | undefined;
+const speechEndListeners = new Set<() => void>();
 
 function stopWebAudio(): void {
   if (!activeWebAudio) return;
@@ -287,8 +288,22 @@ export async function speakText(text: string, options?: { preferDevice?: boolean
   try {
     await playText(trimmed, generation, options);
   } finally {
-    if (activeSpeechGeneration === generation) activeSpeechGeneration = undefined;
+    if (activeSpeechGeneration === generation) {
+      activeSpeechGeneration = undefined;
+      [...speechEndListeners].forEach(listener => listener());
+    }
   }
+}
+
+/**
+ * Calls the listener when app speech ends on its own, so waiting progress can play.
+ * Stopping or replacing speech does not count. Returns a function that removes the listener.
+ */
+export function onSpeechEnd(listener: () => void): () => void {
+  speechEndListeners.add(listener);
+  return () => {
+    speechEndListeners.delete(listener);
+  };
 }
 
 async function playText(trimmed: string, generation: number, options?: { preferDevice?: boolean }): Promise<void> {

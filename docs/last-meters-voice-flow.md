@@ -44,7 +44,7 @@ Typing a destination provides no extra confirmation. Opening the microphone uses
 | --- | --- | --- |
 | `initial_wait` | 1.5 s, still active without a module event. | Checking your photo and location. |
 | `continued_wait` | 4.5 s, still active without a module event. | Analyzing your surroundings. Please wait. |
-| `still_processing` | 9 s, still active, speech idle and no module announcement in the preceding 4.5 s. | Still checking your surroundings. Tap Last Meters again to cancel. |
+| `still_processing` | 9 s, still active, speech idle and no module announcement in the preceding 4.5 s. Otherwise, it tries again every 4.5 s until it plays once. | Still checking your surroundings. Tap Last Meters again to cancel. |
 | `cancelled` | The user taps Last Meters again during a request. | Last Meters cancelled. |
 | `timeout` | The request ends with `ECONNABORTED`. | Last Meters took too long to answer. The server may be busy. Take a new photo and try again. |
 | `error` | The request fails. | Last Meters error: {message} |
@@ -55,15 +55,18 @@ Typing a destination provides no extra confirmation. Opening the microphone uses
 
 ### Confirmed module starts
 
-Only a request-scoped `{ type: "module_started", module }` event can select these lines. B and C can overlap. Two nearby start events can share a single utterance.
+Only a request-scoped `{ type: "module_started", module }` event can select these lines. B and C can overlap. When neither has been announced yet, they share the `matches_started` line.
 
 | Module | Meaning | Spoken text |
 | --- | --- | --- |
 | `preCheck` | Input and preliminary location/destination checks. | Checking your location and destination. |
 | `currentViewMatch` | Matching the user’s view. | Matching your photo with nearby Street View images. |
 | `destinationMatch` | Locating the destination in available imagery. | Locating your destination in the surrounding area. |
-| `turnDecision` | Evaluating evidence for a direction. | Checking the reliability of your navigation directions. |
-| `guidance` | Generating guidance. | Preparing your navigation instructions. |
+| `matches_started` | `currentViewMatch` and `destinationMatch` together. | Matching your photo and locating your destination. |
+| `turnDecision` | Evaluating evidence for a direction. | Checking your directions. |
+| `guidance` | Generating guidance. | Preparing your instructions. |
+
+These lines are short because a line still playing makes the next one wait, and the answer cuts it off. Some modules take less time than their line.
 
 ### Safety Gate selection
 
@@ -91,8 +94,8 @@ Only a request-scoped `{ type: "module_started", module }` event can select thes
 
 1. A validated answer, Safety Gate response or client recapture message takes ownership of playback immediately. Only one terminal response is presented per request.
 2. Cancellation, timeout and terminal errors stop pending and active progress. The Cancel button aborts the request and announces cancellation once. Leaving the main screen, unmounting, resetting or replacing the capture silently cancels the active request.
-3. A genuine module start can replace this request’s generic waiting speech. Each module is considered once per request. A 120 ms window combines concurrent B/C starts or replaces a superseded pending start. Busy content or module speech wins over a new module announcement.
-4. The three generic hints use the existing waiting timer. Busy speech or a pending module suppresses the hint. The long reminder also yields to recently spoken module feedback.
+3. A genuine module start can replace this request’s generic waiting speech. Each module is considered once per request. A 120 ms window combines concurrent B/C starts or replaces a superseded pending start. Busy content or module speech wins over a new module announcement, which waits for that speech to end. A newer start replaces one still waiting, except that B and C share a line. Stopping speech does not start a waiting announcement. An answer, cancellation or error discards it.
+4. The three generic hints use the existing waiting timer. Busy speech or a module start in its 120 ms window suppresses the hint. The long reminder also yields to recently spoken module feedback, then tries again.
 
 Input and reset events use the existing accessibility status routing. A native screen reader gets the longer New Test confirmation once. App TTS supplies the short version otherwise. Optional request progress uses idle device TTS. Answers and recovery content use app TTS so Stop, Replay and VoiceOver’s Magic Tap control the selected response. Replay reads the saved final speech (including a terminal error shown as the response). It never reads a waiting or module event. A cancelled run cannot replace the replay target.
 
