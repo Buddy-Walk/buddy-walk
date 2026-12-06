@@ -93,10 +93,12 @@ Keep the response to two short sentences and do not repeat the turn instruction.
   });
 
   const step3Text = step3Response.choices[0].message.content?.trim() || "";
-  const noLandmarks = !step3Text || /\bNO_RELIABLE_LANDMARKS\b/i.test(step3Text);
+  // The answer already starts with the turn, and the model often repeats it anyway.
+  const landmarksText = withoutTurnInstruction(step3Text, turnInstruction);
+  const noLandmarks = !landmarksText || /\bNO_RELIABLE_LANDMARKS\b/i.test(landmarksText);
   const landmarksGuidance = noLandmarks
     ? "No reliable physical landmark was identified. Turn in place without moving forward, then confirm your orientation before continuing."
-    : step3Text;
+    : landmarksText;
   trial.step({
     name: "accessible_guidance",
     prompt: step3Prompt,
@@ -129,4 +131,10 @@ Keep the response to two short sentences and do not repeat the turn instruction.
     walkingEvidence: input.walkingEvidence,
   });
   return { turnInstruction, finalOutput };
+}
+
+/** Takes the turn out of the landmarks, so the answer says it only once. */
+function withoutTurnInstruction(landmarks: string, turnInstruction: string): string {
+  const turn = turnInstruction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return landmarks.replace(new RegExp(`\\s*${turn}\\s*`, "gi"), " ").trim();
 }
