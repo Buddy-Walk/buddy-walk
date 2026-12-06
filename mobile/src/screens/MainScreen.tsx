@@ -73,7 +73,7 @@ import {
   prepareAudioForRecording,
   resetAudioForPlayback,
 } from "../utils/audioSession";
-import { stopSpeaking, isSpeaking, speakProgressIfIdle } from "../utils/speakText";
+import { stopSpeaking, isSpeaking, onSpeechEnd, speakProgressIfIdle } from "../utils/speakText";
 import { announce, isScreenReaderActive, speakContent } from "../utils/announce";
 import { cueListening, cueCaptured, cueError } from "../utils/voiceFeedback";
 import { rotateConversationId } from "../utils/conversationSession";
@@ -1413,23 +1413,29 @@ export default function MainScreen({ navigation }: Props) {
     const observed = new Set<LastMetersModule>();
     let timer: ReturnType<typeof setTimeout>;
     let moduleTimer: ReturnType<typeof setTimeout> | undefined;
-    let pendingModule: LastMetersModule | undefined;
+    // The newest module start not announced yet, or B and C together.
+    let pending: LastMetersProgressVoiceEvent | undefined;
     let stopped = false;
     let stopSpeech: (() => void) | undefined;
     const isCurrent = () => !stopped && lastMetersAbortRef.current === controller &&
       !controller.signal.aborted && navigation.isFocused();
     let activePriority = 0;
     let lastModuleSpokenAt = -Infinity;
-    const play = (event: LastMetersProgressVoiceEvent, parallel?: LastMetersProgressEvent) => {
+    /** Returns false if the app is already speaking. */
+    const play = (event: LastMetersProgressVoiceEvent) => {
       const priority = getLastMetersVoicePriority(event);
       if (priority > activePriority) stopSpeech?.(); // Only stops audio owned by this request.
-      const text = getLastMetersVoiceText(event);
-      const stop = speakProgressIfIdle(parallel ? text + " " + getLastMetersVoiceText(parallel) : text);
-      if (stop) {
-        stopSpeech = stop;
-        activePriority = priority;
-        if (event.type === "module_started") lastModuleSpokenAt = Date.now();
-      }
+      const stop = speakProgressIfIdle(getLastMetersVoiceText(event));
+      if (!stop) return false;
+      stopSpeech = stop;
+      activePriority = priority;
+      return true;
+    };
+    /** Announces what is pending, or leaves it to wait until the app finishes speaking. */
+    const announcePending = () => {
+      if (!pending || moduleTimer !== undefined || !isCurrent() || !play(pending)) return;
+      pending = undefined;
+      lastModuleSpokenAt = Date.now();
     };
 
     const schedule = (index: number) => {
@@ -1439,37 +1445,34 @@ export default function MainScreen({ navigation }: Props) {
         if (!isCurrent()) return;
         const isLongReminder = index === hints.length - 1;
         const reminderDue = isLongReminder && Date.now() - lastModuleSpokenAt >= SLOW_RESPONSE_HINT_MS;
-        if (moduleTimer === undefined && (!observed.size || reminderDue)) play({ type });
+        const spoken = moduleTimer === undefined && (!observed.size || reminderDue) && play({ type });
+        // The long reminder says how to cancel, so try again later if speech got in its way.
         if (!isLongReminder) schedule(index + 1);
+        else if (!spoken) schedule(index);
       }, at - previous);
     };
     const onProgress = (event: LastMetersProgressEvent) => {
       const { module } = event;
       if (!isCurrent() || observed.has(module)) return;
       observed.add(module);
-      const matchesAreParallel =
-        (module === "currentViewMatch" && pendingModule === "destinationMatch") ||
-        (module === "destinationMatch" && pendingModule === "currentViewMatch");
-      pendingModule = module;
+      // B and C run in parallel, so they share a line. Any other start replaces one still pending.
+      const isMatch = (name: LastMetersModule) => name === "currentViewMatch" || name === "destinationMatch";
+      const startedTogether = pending?.type === "module_started" && isMatch(pending.module) && isMatch(module);
+      pending = startedTogether ? { type: "matches_started" } : event;
       clearTimeout(moduleTimer);
       moduleTimer = setTimeout(() => {
-        pendingModule = undefined;
         moduleTimer = undefined;
-        if (!isCurrent()) return;
-        if (matchesAreParallel) {
-          play({ type: "module_started", module: "currentViewMatch" },
-            { type: "module_started", module: "destinationMatch" });
-        } else {
-          play(event);
-        }
+        announcePending();
       }, LAST_METERS_PROGRESS_COALESCE_MS);
     };
+    const removeSpeechEndListener = onSpeechEnd(announcePending);
     const removeBlurListener = navigation.addListener("blur", () => {
       if (lastMetersAbortRef.current === controller) cancelLastMetersRequest();
     });
     const stop = () => {
       if (stopped) return;
       stopped = true;
+      removeSpeechEndListener();
       removeBlurListener();
       clearTimeout(timer);
       clearTimeout(moduleTimer);

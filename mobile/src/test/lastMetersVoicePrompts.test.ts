@@ -52,8 +52,9 @@ const cases: [LastMetersVoiceEvent, string][] = [
   [{ type: 'module_started', module: 'preCheck' }, "Checking your location and destination."],
   [{ type: 'module_started', module: 'currentViewMatch' }, "Matching your photo with nearby Street View images."],
   [{ type: 'module_started', module: 'destinationMatch' }, "Locating your destination in the surrounding area."],
-  [{ type: 'module_started', module: 'turnDecision' }, "Checking the reliability of your navigation directions."],
-  [{ type: 'module_started', module: 'guidance' }, "Preparing your navigation instructions."],
+  [{ type: 'module_started', module: 'turnDecision' }, "Checking your directions."],
+  [{ type: 'module_started', module: 'guidance' }, "Preparing your instructions."],
+  [{ type: 'matches_started' }, "Matching your photo and locating your destination."],
   [{ type: 'cancelled' }, "Last Meters cancelled."],
   [{ type: 'timeout' }, "Last Meters took too long to answer. The server may be busy. Take a new photo and try again."],
   [{ type: 'error', message: 'Network Error' }, 'Last Meters error: Network Error'],
@@ -77,6 +78,7 @@ for (const [event, expected] of cases) {
 test('orders final and safety above terminal, module and waiting events', () => {
   const waiting = getLastMetersVoicePriority({ type: 'still_processing' });
   const module = getLastMetersVoicePriority({ type: 'module_started', module: 'guidance' });
+  assert.equal(getLastMetersVoicePriority({ type: 'matches_started' }), module);
   assert.ok(waiting < module);
   for (const type of ['cancelled', 'error', 'timeout'] as const) {
     const terminal = getLastMetersVoicePriority({ type });
