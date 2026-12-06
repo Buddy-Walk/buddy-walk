@@ -119,9 +119,18 @@ export function hasValidLastMetersPlaceCoordinates(candidate: NearbyPlaceCandida
     && typeof point.lng === "number" && Number.isFinite(point.lng) && Math.abs(point.lng) <= 180;
 }
 
+/** A listed business's full name is never split, so the number in Pod 51 Hotel isn't read as an address. */
+function destinationParts(query: string, candidates: { name?: string }[]): { name: string; address: string } {
+  const name = normalizeNearbyPlaceQuery(query);
+  const compact = (text = "") => normalize(text).replace(/ /g, "");
+  return candidates.some(candidate => compact(candidate.name) === compact(name))
+    ? { name, address: "" }
+    : splitLastMetersDestinationQuery(query);
+}
+
 /** Pure opt-in ranking; Google retrieval and the shared distance selector are unchanged. */
 export function rankLastMetersDestinationCandidates(candidates: NearbyPlaceCandidate[], origin: { lat: number; lng: number }, query: string): NearbyPlaceSelection[] {
-  const parts = splitLastMetersDestinationQuery(query);
+  const parts = destinationParts(query, candidates);
   return selectNearbyPlaceCandidates(mergeNearbyPlaceCandidates(candidates).filter(candidate =>
     !!candidate.place_id && hasValidLastMetersPlaceCoordinates(candidate) && lastMetersAddressMatches(candidate, parts.address)
     && (parts.name ? lastMetersNameMatch(candidate, parts.name).relevant : !!parts.address)), origin, LAST_METERS_DESTINATION_RADIUS_METERS)
@@ -136,7 +145,7 @@ export function ambiguousLastMetersBranches(
   query: string,
   gpsAccuracyMeters?: number,
 ): PlaceCandidateLog[] {
-  const parts = splitLastMetersDestinationQuery(query);
+  const parts = destinationParts(query, candidates);
   const selectedGrade = lastMetersNameMatch({ name: selected.placeName, types: selected.types }, parts.name).category;
   const accuracy = typeof gpsAccuracyMeters === "number" && Number.isFinite(gpsAccuracyMeters) && gpsAccuracyMeters >= 0 ? gpsAccuracyMeters : 20;
   // Canonicalize here rather than changing the public same-address helper for all callers.
