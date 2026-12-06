@@ -578,3 +578,15 @@ test("Last Meters ambiguity uses comparable names, explicit address and the exis
   assert.deepEqual(ambiguousLastMetersBranches([log("unknown-address", "Target", "", 51)], selected, "Target").map(candidate => candidate.placeId), ["unknown-address"]);
   assert.deepEqual(ambiguousLastMetersBranches([log("outside", "Target", "800 Broadway", 501)], selected, "Target", 1000), []);
 });
+
+test("Last Meters offers each address only once when asking which branch", () => {
+  const selected = { placeId: "cvs", placeName: "CVS", placeAddress: "10 Test St, New York", distanceMeters: 30, types: ["pharmacy"] };
+  const log = (placeId: string, name: string, address: string) => ({ placeId, name, address, distanceMeters: 35, types: ["pharmacy"], relevant: true, source: "nearby" });
+  const candidates = [
+    log("cvs-photo", "CVS Photo", "10 Test Street, New York, NY 10007, USA"),
+    log("duane-reade", "Duane Reade", "12 Test St, New York"),
+    log("health-mart", "Health Mart", "12 Test Street, New York, NY 10007, USA"),
+    log("rite-aid", "Rite Aid", "14 Test St, New York"),
+  ];
+  assert.deepEqual(ambiguousLastMetersBranches(candidates, selected, "pharmacy").map(candidate => candidate.placeId), ["duane-reade", "rite-aid"]);
+});
