@@ -96,6 +96,9 @@ import {
   WebSpeechSession,
 } from "../utils/webSpeechRecognition";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useIsFocused } from "@react-navigation/native";
+import { useCompassSelfCheckRecorder, useCompassSelfCheckSensors } from "../hooks/useCompassSelfCheck";
+import { checkCompassAtCapture } from "../utils/compassSelfCheck";
 
 const MIN_VIDEO_RECORD_MS = 900;
 const MAX_VIDEO_DURATION_MS = 30000;
@@ -180,6 +183,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "Main">;
 
 export default function MainScreen({ navigation }: Props) {
   const { signOut } = useAuthSession();
+  const isFocused = useIsFocused();
   const cameraRef = useRef<CameraView>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
@@ -214,7 +218,9 @@ export default function MainScreen({ navigation }: Props) {
   const capturedPhotoLocationRef = useRef<Location.LocationObject | null>(null);
   const headingTimestampRef = useRef<number>(0);
   const headingReferenceRef = useRef<"true" | "magnetic" | "unknown">("unknown");
-  const capturedSensorMetadataRef = useRef<Pick<LastMetersSensors, "photoCapturedAt" | "positionTimestamp" | "headingTimestamp" | "headingReference"> | null>(null);
+  const capturedSensorMetadataRef = useRef<Pick<LastMetersSensors, "photoCapturedAt" | "positionTimestamp" | "headingTimestamp" | "headingReference" | "compassSelfCheck"> | null>(null);
+  /** Log-only compass self-check; its sensors run while the camera preview shows. */
+  const compassSelfCheckRecorder = useCompassSelfCheckRecorder();
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recDotOpacity = useRef(new Animated.Value(1)).current;
   const audioRecordingRef = useRef<AudioRecorder | null>(null);
@@ -377,6 +383,7 @@ export default function MainScreen({ navigation }: Props) {
           try {
             headingSub = await Location.watchHeadingAsync((heading) => {
               headingTimestampRef.current = Date.now();
+              compassSelfCheckRecorder?.addHeading(heading, headingTimestampRef.current);
               headingReferenceRef.current = heading.trueHeading >= 0 ? "true" : "magnetic";
               headingAccuracyRef.current = heading.accuracy;
               // Keeping the last good value would send a stale heading from
@@ -407,7 +414,7 @@ export default function MainScreen({ navigation }: Props) {
       locationSub?.remove();
       headingSub?.remove();
     };
-  }, []);
+  }, [compassSelfCheckRecorder]);
 
   // ─── Azure STT token (refreshed before its ~10 min expiry) ───────────────
 
@@ -698,9 +705,21 @@ export default function MainScreen({ navigation }: Props) {
 
       // capture the current location / GPS
       const locationAtCapture = locationRef.current;
+      const photoCapturedAt = Date.now();
+      // Log-only: travels with the photo's sensors and changes no guidance.
+      const compassSelfCheck = checkCompassAtCapture(compassSelfCheckRecorder, {
+        capturedAt: photoCapturedAt,
+        appHeading: headingAtCapture,
+        appHeadingReference: headingReferenceRef.current,
+        appHeadingAccuracyLevel: headingAccuracyAtCapture,
+        position: locationAtCapture
+          ? { lat: locationAtCapture.coords.latitude, lng: locationAtCapture.coords.longitude }
+          : null,
+      });
       const sensorMetadataAtCapture = {
-        photoCapturedAt: Date.now(), positionTimestamp: locationAtCapture?.timestamp ?? 0,
+        photoCapturedAt, positionTimestamp: locationAtCapture?.timestamp ?? 0,
         headingTimestamp: headingTimestampRef.current, headingReference: headingReferenceRef.current,
+        ...(compassSelfCheck ? { compassSelfCheck } : {}),
       };
 
       const photo = await camera.takePictureAsync({
@@ -1959,6 +1978,8 @@ export default function MainScreen({ navigation }: Props) {
   const hasPhotoCapture = Boolean(capturedImage);
   const hasVideoCapture = Boolean(capturedVideoUri || webVideoFrames?.length);
   const hasCapture = hasPhotoCapture || hasVideoCapture;
+  // The compass self-check listens only while the camera preview below shows.
+  useCompassSelfCheckSensors(compassSelfCheckRecorder, isFocused && Boolean(cameraReady) && !hasCapture);
   const captureUiState = getCaptureUiState(
     recordingMode,
     hasPhotoCapture,

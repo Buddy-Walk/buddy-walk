@@ -1,3 +1,5 @@
+import type { CompassSelfCheck } from "./compassSelfCheck";
+
 export interface SafetyPosition { lat: number; lng: number; accuracy: number; timestamp: number }
 export interface LastMetersSensors {
   photoCapturedAt: number;
@@ -13,6 +15,11 @@ export interface LastMetersSensors {
    * Diagnostic only ? never used to relax `TURNED_SINCE_CAPTURE_MAX_DEGREES`.
    */
   latestHeadingAccuracyLevel?: number | null;
+  /**
+   * Compass self-check computed on the phone at capture (#278). Log-only: the
+   * Trial stores it and no safety gate, threshold or guidance reads it.
+   */
+  compassSelfCheck?: CompassSelfCheck | null;
 }
 
 /** Capture-time fields required before any precise guidance that depends on this photo. */

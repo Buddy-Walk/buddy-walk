@@ -8,6 +8,7 @@ import ts from 'typescript';
 import { getSafetyGateVoicePrompt } from '../utils/safetyGateVoicePrompt';
 import { parseLastMetersInput } from '../utils/lastMetersInput';
 import { RECAPTURE_MESSAGE, validPoint } from '../utils/lastMetersSafety';
+import { checkCompassAtCapture } from '../utils/compassSelfCheck';
 import { mobileResponseSensorReasons } from '../utils/mobileLastMetersGuidance';
 import type { LastMetersModule, LastMetersProgressEvent } from '../utils/lastMetersProgress';
 import { LAST_METERS_VOICE_PROMPTS, LAST_METERS_STATUS, getLastMetersVoicePriority, getLastMetersVoiceText } from '../utils/lastMetersVoicePrompts';
@@ -296,6 +297,7 @@ function mockCamera(s: ReturnType<typeof screen>, takePictureAsync: () => Promis
     notifySuccess: () => {}, PHOTO_CAPTURED_VIBRATION: [],
     Vibration: { vibrate: () => {} },
     photoToDataUrl: load(named('photoToDataUrl'), s.context),
+    checkCompassAtCapture, compassSelfCheckRecorder: null,
   });
   return load(named('takePhoto'), s.context);
 }
