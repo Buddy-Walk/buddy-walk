@@ -12,6 +12,7 @@ import {
   type ReplayUpgrade,
 } from "../../server/utils/lastMetersReplay";
 import type { LastMetersSensors } from "../../src/utils/lastMetersSafety";
+import { createCompassSelfCheckRecorder } from "../../src/utils/compassSelfCheck";
 
 const PHOTO = "data:image/jpeg;base64,BBBBBB";
 const RECEIVED_AT = 1_800_000_000_000;
@@ -82,6 +83,22 @@ test("buildReplayInput records the version, request time, sensors and photo hash
     photoRepresentation: "stored-compressed",
   });
   assert.deepEqual(replayRequest(snapshot()), request);
+});
+
+test("the compass self-check stays in sensors from the request to the stored snapshot and its replay", () => {
+  const compassSelfCheck = createCompassSelfCheckRecorder("android").check({
+    capturedAt: RECEIVED_AT, appHeading: 92.5, appHeadingReference: "true", appHeadingAccuracyLevel: 3, position: null,
+  });
+  const parsed = parseLastMetersRequest({
+    destination: request.destination, lat: request.lat, lng: request.lng, sensors: { ...sensors, compassSelfCheck },
+  });
+  assert.deepEqual(parsed?.sensors?.compassSelfCheck, compassSelfCheck);
+  // The Trial saves the snapshot as JSON.
+  const stored = JSON.parse(JSON.stringify(buildReplayInput(parsed!, PHOTO, RECEIVED_AT)));
+  assert.deepEqual(stored.sensors.compassSelfCheck, compassSelfCheck);
+  const replay = assessReplay({ replayInput: stored, userPhoto: PHOTO });
+  assert.equal(replay.status, "replayable");
+  assert.deepEqual(replay.input?.sensors?.compassSelfCheck, compassSelfCheck);
 });
 
 test("hasReplayablePhoto rejects the empty proxy placeholder and placeholders", () => {
