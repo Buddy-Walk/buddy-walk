@@ -7,8 +7,8 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { getSafetyGateVoicePrompt } from '../utils/safetyGateVoicePrompt';
 import { parseLastMetersInput } from '../utils/lastMetersInput';
-import { RECAPTURE_MESSAGE, validPoint } from '../utils/lastMetersSafety';
-import { checkCompassAtCapture } from '../utils/compassSelfCheck';
+import { RECAPTURE_MESSAGE, validPoint, type LastMetersSensors } from '../utils/lastMetersSafety';
+import { checkCompassAtCapture, createCompassSelfCheckRecorder } from '../utils/compassSelfCheck';
 import { mobileResponseSensorReasons } from '../utils/mobileLastMetersGuidance';
 import type { LastMetersModule, LastMetersProgressEvent } from '../utils/lastMetersProgress';
 import { LAST_METERS_VOICE_PROMPTS, LAST_METERS_STATUS, getLastMetersVoicePriority, getLastMetersVoiceText } from '../utils/lastMetersVoicePrompts';
@@ -340,6 +340,23 @@ test('an iOS camera busy error speaks a retry cue and releases the capture butto
   await takePhoto();
   assert.equal(s.context.capturedImage, 'data:image/jpeg;base64,retry-photo');
   assert.equal(s.context.takingPhoto, false);
+});
+
+test('the photo’s compass self-check travels in the request sensors', async () => {
+  const s = screen({ output: '' });
+  const takePhoto = mockCamera(s, async () => ({ base64: 'photo' }));
+  s.context.compassSelfCheckRecorder = createCompassSelfCheckRecorder('ios');
+  await takePhoto();
+  let sent: { sensors?: LastMetersSensors } = {};
+  s.context.sendLastMetersRequest = async (data: typeof sent) => {
+    sent = data;
+    return { output: 'Turn withheld.', guidanceKind: 'withheld' };
+  };
+  await s.handle();
+  const check = sent.sensors?.compassSelfCheck;
+  assert.equal(check?.cameraAxis.appHeadingDegrees, 90, 'the heading taken with the photo');
+  assert.equal(check?.headingAccuracyLevel, 3);
+  assert.equal(check?.verdict, 'unavailable', 'no sensor samples reach Node');
 });
 
 // Exercise the real playback generation/idle checks as well as the screen handler.

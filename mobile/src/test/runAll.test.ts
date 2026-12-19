@@ -44,6 +44,7 @@ import '../utils/mtaTime.test.ts';
 import '../utils/trainLine.test.ts';
 import '../utils/webAudioUnlock.test.ts';
 import '../utils/briefAiInstruction.test.ts';
+import '../utils/compassSelfCheck.test.ts';
 import '../api/companion.test.ts';
 import './mobileGuidance.test.ts';
 import '../utils/safetyGateVoicePrompt.test.ts';
