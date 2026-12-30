@@ -42,6 +42,8 @@ export async function askAboutPictures<T>(
   { name, panoId, link }: { name: string; panoId?: string; link?: string },
   makeQuestion: () => Promise<PictureQuestion>,
   read: (reply: string) => T | undefined,
+  /** For Street View: which way its camera looks at what the reply points to. The Team console opens it there. */
+  headingOf?: (answer: T) => number,
 ): Promise<T | undefined> {
   const startedAt = Date.now();
   let prompt = link ? `Pictures: ${link}` : "";
@@ -63,6 +65,7 @@ export async function askAboutPictures<T>(
   trial.step({
     name, prompt, response, model: VISION_MODEL, success: answer !== undefined, error, tokenCount, durationMs: Date.now() - startedAt,
     ...(panoId && { panoId }),
+    ...(answer !== undefined && headingOf && { parsedHeading: headingOf(answer) }),
   });
   return answer;
 }

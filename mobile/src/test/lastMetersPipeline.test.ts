@@ -164,6 +164,18 @@ test("Street View pictures are not saved, only a link to what the camera showed"
   assert.doesNotMatch(JSON.stringify({ ...row, userPhoto: undefined }), /data:image/);
 });
 
+test("a Trial keeps which way the camera looks at the entrance", async t => {
+  const headingTo = async (shown: Record<string, string>) => {
+    const world = await elmStreet();
+    world.replies.store_entrance = storeInStreetView(shown);
+    return (await runOnElmStreet(t, world)).step("store_entrance").parsedHeading;
+  };
+  // The camera's middle picture looks to 350 degrees, and the left third of the right one is 26 degrees farther.
+  assert.equal(await headingTo(DOOR_IN_STREET_VIEW), 350);
+  assert.equal(await headingTo({ ...DOOR_IN_STREET_VIEW, picture: "C", third: "left" }), 16);
+  assert.equal(await headingTo({}), undefined, "nothing was found");
+});
+
 test("the steps are announced once, in order", async t => {
   const announced = async (change: Partial<Awaited<ReturnType<typeof elmStreet>>>) => {
     const modules: LastMetersModule[] = [];
