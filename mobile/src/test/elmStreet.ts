@@ -62,3 +62,7 @@ export function storeInStreetView(fields: Record<string, string> = {}): string {
   });
 }
 export const DOOR_IN_STREET_VIEW = { answer: "found", identified_by: "name", evidence: "CORNER BOOKS", points_to: "door", picture: "B", third: "middle" };
+
+/** Whether the photo shows the entrance that Street View shows, and in which of its parts. */
+export const entranceInPhoto = (answer: string, parts = ".....", howFar = "cannot_tell") =>
+  JSON.stringify({ street_view_shows: "A shop.", photo_shows: "A door.", same: "", different: "", same_front: answer, how_far: howFar, ...sidesOf(parts) });

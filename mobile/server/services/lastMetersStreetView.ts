@@ -15,6 +15,12 @@ export interface StreetCamera { panoId: string; point: Point; ageYears: number }
 export interface StreetView { camera: StreetCamera; heading: number }
 
 const PICTURE_DEGREES = 40;
+/**
+ * What the two pictures of an entrance show at least: the whole front, then
+ * closer. The model only says in which third of a picture an entrance is, so
+ * from far away the pictures must not be narrower than that third.
+ */
+const ENTRANCE_PICTURES = [{ meters: 10, degrees: PICTURE_DEGREES }, { meters: 5, degrees: PICTURE_DEGREES / 2 }];
 export const PICTURES = ["A", "B", "C"] as const;
 export const THIRDS = ["left", "middle", "right"] as const;
 /** A camera farther from the point than this can stand on another street. */
@@ -57,6 +63,12 @@ async function takePicture({ camera, heading }: StreetView, degrees: number): Pr
 /** Three pictures from left to right that join edge to edge. */
 export function takePictures({ camera, heading }: StreetView): Promise<string[]> {
   return Promise.all([-PICTURE_DEGREES, 0, PICTURE_DEGREES].map(turn => takePicture({ camera, heading: heading + turn }, PICTURE_DEGREES)));
+}
+
+/** Two pictures of the entrance the camera looks at, which is this far away. */
+export function takeEntrancePictures(view: StreetView, metersAway: number): Promise<string[]> {
+  return Promise.all(ENTRANCE_PICTURES.map(({ meters, degrees }) =>
+    takePicture(view, Math.max(degrees, Math.round((2 * Math.atan(meters / 2 / metersAway) * 180) / Math.PI)))));
 }
 
 /** What takePictures returns, as the model gets it. */
