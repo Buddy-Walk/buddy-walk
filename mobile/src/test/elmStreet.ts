@@ -1,0 +1,41 @@
+import { doorAt, drawCityPlan, toLatLng, type CitySquare, type LatLng, type Point } from "../../server/utils/cityPlan";
+
+// An invented town for the Last Meters tests. Elm Street runs from west to
+// east, 10 m wide, with a sidewalk of 4 m and a row of shops 20 m wide on each
+// side: even door numbers in the north, odd ones in the south. Oak Avenue
+// crosses it at the east end, past the last shops.
+
+export const TOWN: LatLng = { lat: 40.01, lng: -73.01 };
+
+const SHOPS = [-60, -40, -20, 0, 20, 40, 60].flatMap((east, i) => [
+  { number: `${100 + 2 * i}`, east, wall: 9, back: 25 },
+  { number: `${101 + 2 * i}`, east, wall: -9, back: -25 },
+]);
+
+/** What the city's maps say about the town. */
+export function citySquareOf(town: LatLng): CitySquare {
+  const at = (east: number, north: number): [number, number] => {
+    const { lat, lng } = toLatLng(town, { east, north });
+    return [lng, lat];
+  };
+  const street = (street_name: string, from: [number, number], to: [number, number]) =>
+    ({ street_name, streetwidth: "32.8", rw_type: "1", the_geom: { type: "MultiLineString", coordinates: [[from, to]] } });
+  return {
+    streets: [street("ELM", at(-200, 0), at(200, 0)), street("OAK", at(80, -200), at(80, 200))],
+    buildings: SHOPS.map(({ number, east, wall, back }) => ({
+      bin: number,
+      the_geom: { type: "MultiPolygon", coordinates: [[[at(east - 10, wall), at(east + 10, wall), at(east + 10, back), at(east - 10, back), at(east - 10, wall)]]] },
+    })),
+    doors: SHOPS.map(({ number, east, wall }) => ({
+      house_number: number, street_name: "ELM", bin: number,
+      the_geom: { type: "Point", coordinates: at(east, wall + Math.sign(wall) * 1.5) },
+    })),
+  };
+}
+
+export const PLAN = drawCityPlan(citySquareOf(TOWN), TOWN);
+/** The store in the middle of the north side. */
+export const BOOKS = { placeName: "Corner Books", placeAddress: "106 Elm St, Sometown", types: ["book_store"] };
+export const BOOKS_DOOR = doorAt(PLAN, BOOKS.placeAddress)!;
+/** On the sidewalk, 3 m from its door. */
+export const IN_FRONT: Point = { east: 0, north: 6 };
