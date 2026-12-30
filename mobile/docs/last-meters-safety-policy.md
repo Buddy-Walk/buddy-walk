@@ -1,5 +1,7 @@
 # Last Meters safety-gated pipeline
 
+> History: this describes the pipeline before [ADR 0006](../../docs/adr/0006-last-meters-finds-the-direction-in-three-steps.md). The safety gate and its limits are gone. "Review and replay" still applies, except that a retry no longer runs a safety gate.
+
 Version: `3.0.0-safety-gated`.
 
 ## Six changes

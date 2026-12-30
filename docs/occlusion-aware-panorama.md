@@ -1,5 +1,7 @@
 # Experimental occlusion-aware entrance assessment
 
+> History: this describes the pipeline before [ADR 0006](adr/0006-last-meters-finds-the-direction-in-three-steps.md). The experiment and its switch `LAST_METERS_OCCLUSION_AWARE` are removed.
+
 Status: implemented behind a server-side opt-in, disabled by default. No historical imagery provider is configured. This is not evidence of field accuracy or a production rollout.
 
 ## Previous and updated behavior

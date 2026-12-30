@@ -2,58 +2,60 @@
 
 ## Purpose
 
-Use visual localization only when a blind traveler is close enough to a verified destination. The system combines GPS, compass, Street View, the user's photo, and a destination name. It must report uncertainty instead of pretending a weak match is precise.
+Tell a blind traveler who is close to a verified destination which way its entrance is.
+The traveler cannot check a guess, so the answer is one plain direction or "I can't tell which way".
+Why it works this way: [ADR 0006](../../docs/adr/0006-last-meters-finds-the-direction-in-three-steps.md).
 
 ## Inputs
 
-| Input | Source | Required use |
+| Input | Source | Used for |
 | --- | --- | --- |
-| User photo | Phone camera | Match the traveler’s view to Street View. |
-| Latitude, longitude, and horizontal accuracy | Phone location sensor | Coarse location and GPS confidence. |
-| Phone compass | Phone heading sensor | The only source allowed to control a turn instruction. |
-| Destination name | User text | Resolve the correct nearby Google Place. |
-| Sixteen Street View views | Google Street View | 360-degree visual comparison at 22.5-degree intervals. |
+| User photo | Phone camera | Finding the destination itself, or door numbers around it |
+| Latitude, longitude and accuracy | Phone GPS | The area where the traveler may stand |
+| Compass | Phone heading sensor | Which way the photo looks. It is taken as it is. |
+| Destination name | User text | Finding the nearby Google Place |
+| Street View pictures | Google | The entrance, and whether the photo shows that same entrance |
+| Streets, building outlines, door numbers | New York City open data | Walls between things, and the destination's door number |
 
-## Pipeline
+## Before the three steps
 
-1. Resolve the destination with Google Places and rank candidates by relevance and distance from the user. Store the chosen place name, address, coordinates, and distance.
-2. Run the approach gate. When the destination is beyond `LAST_METERS_EXACT_RADIUS_METERS` (currently 250 m), return rough compass/map guidance without waiting for vision. A review-only panorama can still be validated and saved in the background. Ask the traveler to try Last Meters again closer to the destination.
-3. In exact mode, retrieve sixteen non-overlapping Street View images centered at 0 through 337.5 degrees in 22.5-degree increments, each with a 22.5-degree horizontal field of view. Select metadata with `source=outdoor`, require Google attribution and valid camera coordinates and panorama ID, then use that same ID for all tiles. Never fall back to an unrestricted location image. Store the panorama date and coordinates. The review grid has four rows of four labeled views, including decimal headings.
-4. Independently match the user photo to the sixteen panorama views. Record the panorama heading only as visual evidence; it must never replace the phone compass. More sectors improve angular sampling, not guaranteed real-world localization accuracy. Ambiguous matches and indoor scenes must return NOT_VISIBLE. A photo that shows mostly the ground, such as pavement or feet, returns MOSTLY_GROUND: withhold the turn without trying another panorama, and ask the traveler to keep facing the same way and take another photo at chest level with the back camera pointed straight ahead.
-5. Compare the snapped compass heading to the panorama heading. Agreement within 45 degrees increases confidence; disagreement lowers confidence and is saved for evaluation.
-6. Independently locate the destination in the panorama. Steps 1 and 2 run concurrently; a compass conflict discards Step 2's result. If the destination is not visible, destination-reference and sign close-up checks run concurrently within 75 m. Skip the reference check for panoramas older than `LAST_METERS_REFERENCE_MAX_AGE_YEARS` (8), but retain sign close-ups and the separate three-year confidence penalty.
-7. Compute the turn using the phone compass heading and the verified target heading. Express the result as left, right, forward, or turn around.
-8. Fuse evidence into a confidence score. GPS accuracy, user-photo panorama match, compass/panorama agreement, and destination verification each contribute evidence. If confidence is low, ask the traveler to stop safely and take another photo before moving forward.
+The destination is looked up with Google Places. Another branch about as close ends the run with a question for the street address.
+Beyond `LAST_METERS_EXACT_RADIUS_METERS` (250 m) only the photo is searched. If it does not show the destination, the answer says how far away it is and to walk closer first.
 
-## Recovery Rules
+## Step 1: the photo
 
-### Outdoor Validation
+The photo is sent to the vision model whole and in five overlapping parts, because the model cannot measure angles in a picture. The parts something is in give its side.
 
-Before downloading the sixteen matching tiles, inspect four 90-degree views of each candidate with the visual model. Classify the camera surroundings as OUTDOOR, INDOOR, or UNCERTAIN. Only an exact OUTDOOR result passes; malformed responses, API failures, and uncertainty fail closed. Windows showing a street from inside a restaurant or subway station do not count as outdoor surroundings.
+- **Is the destination in it?** The model is told the place and must copy the name, logo or door number it went by. The server compares that text with the place. If it fits, the side in the photo is the turn, and the run ends.
+- **Which signs does it show?** The model reads all signs without being told the place, so it cannot be led.
 
-Search the original position and four points offset 30 m north/east/south/west, with a 40 m metadata search radius. Evaluate at most three distinct eligible panorama IDs, reject cameras farther than 75 m from the requested location, and skip duplicate IDs. Selection has a 45-second budget, individual network/classifier calls are capped at 10 seconds, and classifier SDK retries are disabled. A successful first candidate adds four preview requests and one classification call. Matching-tile downloads have their existing separate timeout.
+## Step 2: Street View and the city's street plan
 
-Destination-reference selection uses the same validation gate; sign close-ups reuse the already validated main panorama ID. In exact mode, exhaustion of the main panorama search withholds precise turns and entrance directions. Approach/aligned responses remain map/compass-only and do not depend on the background panorama.
+- **The entrance.** Cameras are looked for in front of the wall that carries the destination's door number, not around the traveler. Each camera gives three pictures side by side, and the model says in which third of which picture the door or the sign is. The line from the camera through that third meets the wall at the entrance. Without a picture that shows it, the entrance is the city's point for the door number. Without either there is no entrance, and no turn.
+- **Is that entrance in the photo?** Many doors carry no name that can be read. So the camera that found the door or the sign looks at it once more, with one picture of the whole front and one from closer, and the model compares both with the photo. Only a clear yes counts. Then the side in the photo is the turn, and the run ends. An entrance that is only the city's point for the door number is not compared, because the door in front of that point can be the neighbour's.
+- **The traveler's location.** Every spot around the GPS position gets a weight. Spots inside buildings and on the road get little. A door number in the photo that is on the plan raises the spots from which it would lie on that side of the photo.
 
-If an outdoor panorama passes scene validation but fails destination matching, try a distinct nearby panorama within the same main-search budget. Do the same when a clear user photo does not match the panorama, however close its camera is, before asking for another photo; a photo of mostly the ground is retaken instead. A Team console retry pinned to one panorama never moves on. At most three main candidates are evaluated in total, including rejected indoor candidates. Each matched-view and target-match step records its panorama ID. The dashboard uses the last attempt for module summaries. Source dates and per-step durations remain in the log; parallel durations must not be summed as wall-clock latency.
+## Step 3: the compass
 
-At close range inside GPS uncertainty, compass/map agreement changes the wording but never proves the door is directly ahead. Keep the user's orientation without inventing a turn, and explicitly say that the entrance is unconfirmed.
+For every spot, the turn is the direction to the entrance minus the compass. When at least 8 of 10 spots give the same turn, to within 45 degrees, that turn is said. Otherwise the answer is "I can't tell which way".
 
-This is a model-based safeguard, not a guarantee of scene classification accuracy. Field-test the nine comparison cases, especially the misclassified interior in Case 3, before deployment.
+The answer adds a limit for the distance ("within about 50 feet") and "Check for a street in between" when at least 2 of 10 spots have one. It does not give an exact distance, because the GPS is often wrong by more than that.
 
-| Failure | Response |
+## When there is no turn
+
+| What is missing | Answer |
 | --- | --- |
-| Google Places cannot verify a local destination | Ask for a more specific destination or address. |
-| Destination is too far away | Use rough approach guidance only; skip vision. |
-| User photo cannot match panorama | Try a distinct nearby panorama first. If none matches, withhold the turn and say the facing direction is unconfirmed. |
-| User photo shows mostly the ground | Withhold the turn. Ask the traveler to keep facing the same way and take another photo at chest level, with the back camera pointed straight ahead. |
-| Compass missing | Do not calculate a turn. Capture the panorama result for research only. |
-| No panorama passes outdoor validation | Withhold precise turns and entrance directions; report uncertainty. |
-| Destination missing from panorama | Use destination reference only in the close range; otherwise guide the traveler closer and repeat. |
-| Low confidence | Do not treat the result as confirmed. Stop safely, recapture, and repeat the pipeline. |
+| No nearby place has that name | Asks for a more specific name or the street address |
+| Another branch is about as close | Asks for the street address |
+| Too far away, and not in the photo | The distance, and to use the primary navigation first |
+| No compass reading, and not in the photo | "I can't tell which way", because the phone gave no compass reading |
+| No entrance found | "I can't tell which way", because its entrance is not on the map |
+| The spots give different turns | "I can't tell which way", with the limit for the distance and the address |
 
-## Evaluation Data
+No answer asks for another photo. The city's street plan covers New York City only, so elsewhere only the photo can give a direction. The same holds when the city's server does not answer.
 
-Every Last Meters trial stores the user photo, panorama, place information, GPS accuracy, individual test steps, compass heading, panorama heading, heading difference, confidence score, final guidance, and reviewer notes. The dashboard and CSV export make it possible to compare compass and panorama localization separately.
+## Evaluation data
 
-`panoramaValidation` stores candidate IDs, approximate camera distances, acceptance/rejection reasons, duplicates, and validation errors. It is included in the dashboard, CSV export, and background review updates. Render logs use the `[panorama-validation]` prefix and exclude raw provider errors and credentials.
+Every Trial saves the user photo, the place, the sensor readings, each step with its prompt and reply, and the answer. The steps that find the direction are `city_plan`, `destination_in_photo`, `photo_signs`, `store_entrance`, `entrance_in_photo`, `user_location` and `turn`. Street View pictures are not saved: the step keeps the camera's ID and a link that opens the same view in Google Maps.
+
+The model can still read a picture wrongly, and Street View and the city's data can be out of date. No answer says that a path is clear or that a street is safe to cross.

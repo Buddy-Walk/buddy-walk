@@ -1,5 +1,7 @@
 # Why Trials stopped getting consistent panoramas
 
+> History: this describes the pipeline before [ADR 0006](../../docs/adr/0006-last-meters-finds-the-direction-in-three-steps.md). Last Meters no longer looks for a panorama around the user. Fix 1 still applies.
+
 From mid-October, Last Meters Trials either had no panorama at all or got one from a camera well away from where the user stood.
 This note records what the production Trials showed, the two fixes, and how to check them once deployed.
 Terms follow `CONTEXT.md`.

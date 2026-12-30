@@ -19,7 +19,7 @@ Onboarding, then the main experience:
 
 Stack: `mobile/src/navigation/index.tsx`.
 
-`MainScreen.tsx` is the large file. Last Meters from the phone goes through `handleLastMetersNavigation` and a client-side safety layer in `mobileLastMetersGuidance.ts` before `POST /api/last-meters` (shipped builds still call `/api/last-mile`; the server keeps that alias).
+`MainScreen.tsx` is the large file. Last Meters from the phone goes through `handleLastMetersNavigation`, which sends the photo and the phone's readings to `POST /api/last-meters` (shipped builds still call `/api/last-mile`; the server keeps that alias) and says the answer for the way the phone points when it arrives.
 
 ## Client config
 

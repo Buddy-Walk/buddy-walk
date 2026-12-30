@@ -9,7 +9,7 @@ Production image: `mobile/Dockerfile`, rootDir `mobile` on Render.
 routes/        HTTP paths
 controllers/   request/response
 services/      Question, Last Meters, maps, Doorfront, MTA, companion
-utils/         pure helpers (places, policy, outdoor panorama, timing)
+utils/         pure helpers (places, street plan, timing)
 database/      mongoose models
 config/        serverMode, lastMetersPaths
 ```
