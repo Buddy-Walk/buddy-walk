@@ -1,16 +1,20 @@
 import express, { Application } from "express";
-import { getServiceRouting } from "../config/serverMode";
+import { canRunLocalLastMeters, getServiceRouting } from "../config/serverMode";
 import { LastMetersController } from "../controllers/lastMetersController";
 import { mountLastMetersProxy } from "../middleware/upstreamProxy";
-import { mobileReviewPanoramaStatus } from "../services/mobileLastMeters";
 import { postOnLastMetersPaths } from "../config/lastMetersPaths";
+import { deployedCommit, LAST_METERS_PIPELINE_VERSION } from "../utils/lastMetersReplay";
 
 const route = express.Router();
 
+// What is live here, for the team's deploy check. It creates no Trial and calls no provider.
 route.get("/last-meters/review-status", (_req, res) => {
-  // Let deployments be checked without uploading a photo or consuming provider calls.
   res.setHeader("Cache-Control", "no-store");
-  res.json(mobileReviewPanoramaStatus());
+  res.json({
+    version: LAST_METERS_PIPELINE_VERSION,
+    deployedCommit: deployedCommit(),
+    enabled: canRunLocalLastMeters(),
+  });
 });
 
 /**

@@ -61,7 +61,6 @@ function seed(id: string, fields: Partial<lastMetersTestLogInterface> = {}) {
     deviceHeading: request.deviceHeading,
     replayInput: snapshot,
     userPhoto: PHOTO,
-    panoId: "pano-original",
     panoramaHeadings: [],
     steps: [],
     success: false,
@@ -115,39 +114,23 @@ interface PipelineCall {
 /** Records every call and saves a retry log the way the real pipeline does. */
 function fakeDependencies(overrides: Partial<RetryDependencies> = {}, maxConcurrent = 3) {
   const pipelineCalls: PipelineCall[] = [];
-  const panoramaChecks: string[] = [];
   const dependencies: RetryDependencies = {
     runLastMeters: async (input, image, options = {}) => {
       pipelineCalls.push({ input, image, options });
       const testLogId = `retry-${pipelineCalls.length}`;
       seed(testLogId, {
         userPhoto: undefined,
-        panoId: undefined,
         retryOf: options.retry?.retryOf,
         retryPanoramaMode: options.retry?.panoramaMode,
       });
-      // Approach trials attach their panorama after answering.
-      const reviewPanorama = new Promise<void>((resolve) =>
-        setTimeout(() => {
-          const row = memoryLastMetersTests.find((r) => (r as { _id?: string })._id === testLogId);
-          if (row) row.panoId = options.pinnedPanorama?.pano_id ?? "pano-fresh";
-          resolve();
-        }, 5)
-      );
-      return { kind: "response", status: 200, body: {}, testLogId, reviewPanorama };
-    },
-    fetchPanoramaById: async (panoId) => {
-      panoramaChecks.push(panoId);
-      return { status: "OK", pano_id: panoId } as Awaited<
-        ReturnType<RetryDependencies["fetchPanoramaById"]>
-      >;
+      return { kind: "response", status: 200, body: {}, testLogId };
     },
     limiter: new RetryLimiter(maxConcurrent),
     runs: lastMetersRetryRunService,
     maxRunMs: RETRY_MAX_RUN_MS,
     ...overrides,
   };
-  return { dependencies, pipelineCalls, panoramaChecks };
+  return { dependencies, pipelineCalls };
 }
 
 async function retryError(run: Promise<unknown>): Promise<LastMetersRetryError> {
@@ -179,7 +162,7 @@ afterEach(() => {
   memoryRetryRuns.clear();
 });
 
-test("a fresh retry runs the stored inputs with the normal panorama fetch", async () => {
+test("a retry runs the stored inputs like a field test", async () => {
   seed("orig");
   const fake = fakeDependencies();
   const result = await retryLastMetersTest(retryRequest("orig", "fresh"), fake.dependencies);
@@ -188,34 +171,17 @@ test("a fresh retry runs the stored inputs with the normal panorama fetch", asyn
   const [call] = fake.pipelineCalls;
   assert.deepEqual(call.input, replayRequest(snapshot));
   assert.equal(call.image, PHOTO);
-  assert.equal(call.options.pinnedPanorama, undefined);
-  // The original's snapshot travels with the retry, so the safety gate judges
-  // sensor freshness as of the original request.
+  // The original's snapshot travels with the retry and is saved with it.
   assert.deepEqual(call.options.retry, {
     retryOf: "orig",
     panoramaMode: "fresh",
     defaultsApplied: [],
     replayInput: snapshot,
   });
-  assert.deepEqual(fake.panoramaChecks, []);
-
   assert.equal(result.testLogId, "retry-1");
-  // The saved log is read after its review panorama is attached.
-  assert.equal(result.log?.panoId, "pano-fresh");
   // It is read without images, but still reports the original's photo.
   assert.equal(result.log?.imageStats.userPhoto.stored, true);
   assert.equal("userPhoto" in (result.log ?? {}), false);
-});
-
-test("an original-panorama retry checks and pins the original's panorama", async () => {
-  seed("orig");
-  const fake = fakeDependencies();
-  await retryLastMetersTest(retryRequest("orig", "original"), fake.dependencies);
-
-  // Looked up once, before the pipeline, which then runs on that same metadata.
-  assert.deepEqual(fake.panoramaChecks, ["pano-original"]);
-  assert.deepEqual(fake.pipelineCalls[0].options.pinnedPanorama, { status: "OK", pano_id: "pano-original" });
-  assert.equal(fake.pipelineCalls[0].options.retry?.panoramaMode, "original");
 });
 
 test("a retry of a retry replays the original and links to it", async () => {
@@ -274,7 +240,7 @@ test("a test that cannot be replayed never reaches the pipeline", async () => {
 
   const legacy = await retryError(retryLastMetersTest(retryRequest("legacy", "fresh"), fake.dependencies));
   assert.equal(legacy.status, 409);
-  assert.match(legacy.message, /capture timestamps/);
+  assert.match(legacy.message, /when the phone read its location and compass/);
 
   const noPhoto = await retryError(retryLastMetersTest(retryRequest("no-photo", "fresh"), fake.dependencies));
   assert.equal(noPhoto.status, 409);
@@ -287,42 +253,12 @@ test("a test that cannot be replayed never reaches the pipeline", async () => {
   assert.equal(fake.pipelineCalls.length, 0);
 });
 
-test("original mode is refused when the original has no stored panorama", async () => {
-  seed("no-pano", { panoId: undefined });
+test("a retry with the original's panorama is refused, since Last Meters no longer uses one", async () => {
+  seed("orig");
   const fake = fakeDependencies();
-  const error = await retryError(retryLastMetersTest(retryRequest("no-pano", "original"), fake.dependencies));
-  assert.equal(error.status, 409);
-  assert.deepEqual(fake.panoramaChecks, []);
-  assert.equal(fake.pipelineCalls.length, 0);
-});
-
-test("a retired original panorama is reported, never swapped for a fresh one", async () => {
-  seed("orig");
-  const fake = fakeDependencies({
-    fetchPanoramaById: async (panoId) => {
-      throw Object.assign(new Error(`Street View panorama ${panoId} is no longer available.`), {
-        code: "STREET_VIEW_PANO_ZERO_RESULTS",
-      });
-    },
-  });
   const error = await retryError(retryLastMetersTest(retryRequest("orig", "original"), fake.dependencies));
   assert.equal(error.status, 409);
-  assert.equal(error.code, "original_panorama_retired");
-  assert.match(error.message, /no longer available.*fresh panorama/);
-  assert.equal(fake.pipelineCalls.length, 0);
-});
-
-test("Street View being unreachable is a 502, not a retired panorama", async () => {
-  seed("orig");
-  const fake = fakeDependencies({
-    fetchPanoramaById: async () => {
-      throw new Error("socket hang up");
-    },
-  });
-  const error = await retryError(retryLastMetersTest(retryRequest("orig", "original"), fake.dependencies));
-  assert.equal(error.status, 502);
-  assert.equal(error.code, undefined);
-  assert.match(error.message, /Could not check the original panorama.*socket hang up/);
+  assert.match(error.message, /no longer uses a panorama/);
   assert.equal(fake.pipelineCalls.length, 0);
 });
 
@@ -383,7 +319,7 @@ test("only one retry of the same original runs at a time, including through its 
   const first = retryLastMetersTest(retryRequest("orig", "fresh"), fake.dependencies);
   await settle();
 
-  const again = await retryError(retryLastMetersTest(retryRequest("orig", "original"), fake.dependencies));
+  const again = await retryError(retryLastMetersTest(retryRequest("orig", "fresh"), fake.dependencies));
   assert.equal(again.status, 409);
   assert.equal(again.code, "original_retry_running");
   const viaRetry = await retryError(retryLastMetersTest(retryRequest("first-retry", "fresh"), fake.dependencies));
@@ -424,27 +360,27 @@ test("re-sending a finished key returns the same result without running again", 
   assert.equal(second.replayed, true);
   assert.equal(second.testLogId, first.testLogId);
   assert.deepEqual(second.defaultsApplied, first.defaultsApplied);
-  assert.equal(second.log?.panoId, "pano-fresh");
+  assert.equal(second.log?.retryOf, "orig");
   assert.equal(fake.pipelineCalls.length, 1);
 });
 
 test("re-sending a key whose run failed returns the same failure without running again", async () => {
   seed("orig");
-  let checks = 0;
+  let runs = 0;
   const fake = fakeDependencies({
-    fetchPanoramaById: async () => {
-      checks += 1;
-      throw new Error("socket hang up");
+    runLastMeters: async () => {
+      runs += 1;
+      return { kind: "response", status: 200, body: {} };
     },
   });
-  const request = retryRequest("orig", "original");
+  const request = retryRequest("orig", "fresh");
 
   const first = await retryError(retryLastMetersTest(request, fake.dependencies));
   const second = await retryError(retryLastMetersTest(request, fake.dependencies));
-  assert.equal(first.status, 502);
-  assert.equal(second.status, 502);
-  assert.equal(second.message, first.message);
-  assert.equal(checks, 1);
+  assert.equal(first.status, 500);
+  assert.match(first.message, /could not be saved/);
+  assert.deepEqual([second.status, second.message], [first.status, first.message]);
+  assert.equal(runs, 1);
 });
 
 test("an unexpected pipeline error is saved for the key as a generic 500", async () => {
@@ -607,7 +543,7 @@ test("idempotency keys must be UUIDv7", () => {
 test("a retry leaves the original trial unchanged", async () => {
   seed("orig");
   const before = JSON.stringify(memoryLastMetersTests.find((row) => (row as { _id?: string })._id === "orig"));
-  await retryLastMetersTest(retryRequest("orig", "original"), fakeDependencies().dependencies);
+  await retryLastMetersTest(retryRequest("orig", "fresh"), fakeDependencies().dependencies);
   const after = JSON.stringify(memoryLastMetersTests.find((row) => (row as { _id?: string })._id === "orig"));
   assert.equal(after, before);
 });
@@ -621,7 +557,7 @@ test("a retry whose result was not saved is a 500", async () => {
   assert.equal(error.status, 500);
 });
 
-/** Waits long enough for the fake pipeline to attach its panorama. */
+/** Waits long enough for a given-up run to end. */
 const pipelineFinishes = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 test("a retry past its deadline is given up and frees its original for a new retry", async () => {
@@ -766,14 +702,14 @@ test("the retry endpoint rejects an unknown panorama mode", async () => {
 });
 
 test("the retry endpoint answers refusals with their status and reason", async () => {
-  seed("no-pano", { panoId: undefined });
-  const conflict = fakeExchange("no-pano", { panoramaMode: "original" }, { "x-admin-token": "secret" });
+  seed("orig");
+  const conflict = fakeExchange("orig", { panoramaMode: "original" }, { "x-admin-token": "secret" });
   await controller.retry(conflict.req, conflict.res as unknown as Response);
   assert.equal(conflict.res.statusCode, 409);
-  assert.match(String((conflict.res.body as { error?: string }).error), /pano/i);
+  assert.match(String((conflict.res.body as { error?: string }).error), /panorama/);
 
   delete process.env.GOOGLE_MAPS_API_KEY;
-  const unavailable = fakeExchange("no-pano", { panoramaMode: "fresh" }, { "x-admin-token": "secret" });
+  const unavailable = fakeExchange("orig", { panoramaMode: "fresh" }, { "x-admin-token": "secret" });
   await controller.retry(unavailable.req, unavailable.res as unknown as Response);
   assert.equal(unavailable.res.statusCode, 503);
   // Names the key the server reads first, not only the fallback.

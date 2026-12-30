@@ -1,127 +1,138 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import axios from "axios";
-import OpenAI from "openai";
-import sharp from "sharp";
 import { LastMetersService } from "../../server/services/lastMetersService";
 import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
-import { setTestEnv } from "./testEnv";
+import type { LastMetersModule } from "../utils/lastMetersProgress";
+import { BOOKS, DOOR_IN_STREET_VIEW, elmStreet, entranceInPhoto, placeAt, runOnElmStreet, signsInPhoto, storeInPhoto, storeInStreetView } from "./elmStreet";
 
-for (const scenario of ["conflict", "stale", "second-panorama", "parallel-fallback", "verified-turn", "detour", "low-confidence", "ambiguous", "missing-sensors"] as const) {
-  test(`Last Meters integration: ${scenario}`, async t => {
-    setTestEnv(t, { GOOGLE_MAPS_API_KEY: "unit-test", OPENAI_API_KEY: "unit-test" });
-    const pixels = Buffer.alloc(640 * 640 * 3);
-    for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 13 + Math.floor(i / 19)) % 256;
-    const jpeg = await sharp(pixels, { raw: { width: 640, height: 640, channels: 3 } }).jpeg().toBuffer();
-    assert.ok(jpeg.length > 10000);
-    let lookups = 0;
-    t.mock.method(axios, "get", async (url: string, options: any) => {
-      if (url.includes("nearbysearch")) {
-        const place = { place_id: "citi", name: "Citi", vicinity: "Test Street", geometry: { location: { lat: 40.70045, lng: -74 } }, types: ["bank"] };
-        return { data: { status: "OK", results: scenario === "ambiguous" ? [place, { ...place, place_id: "citi-two", vicinity: "Other Street" }] : [place] } };
-      }
-      if (url.includes("geocode")) return ["verified-turn", "detour", "low-confidence"].includes(scenario)
-        ? { data: { status: "OK", results: [{ buildings: [{ place_id: "citi" }], entrances: [{ location: { lat: 40.70045, lng: -74 }, building_place_id: "citi" }] }] } }
-        : { data: { status: "ZERO_RESULTS" } };
-      if (url.includes("directions")) return { data: { status: "OK", routes: [{ legs: [{
-        start_location: { lat: 40.7, lng: -74 }, end_location: { lat: 40.70045, lng: -74 },
-        distance: { value: scenario === "detour" ? 300 : 50 }, steps: [{ travel_mode: "WALKING", start_location: { lat: 40.7, lng: -74 }, end_location: { lat: 40.70045, lng: -74 } }],
-      }] }] } };
-      if (url.endsWith("/metadata")) {
-        lookups++;
-        return { data: { status: "OK", pano_id: scenario === "second-panorama" && lookups >= 3 ? "second" : "first", copyright: "Google", date: ["parallel-fallback", "verified-turn", "detour", "low-confidence"].includes(scenario) ? "2025-01" : "2016-01", location: { lat: 40.7, lng: -74 } } };
-      }
-      if (url.includes("streetview")) return { status: 200, data: jpeg };
-      throw new Error(`Unexpected request: ${url}`);
-    });
-    let targetCalls = 0;
-    let currentCalls = 0;
-    let referenceCalls = 0;
-    let signCalls = 0;
-    let guidanceCalls = 0;
-    const service = new LastMetersService();
-    t.mock.method(OpenAI.Chat.Completions.prototype, "create", async (request: any) => {
-      const prompt = request.messages[0].content as string;
-      let text = "NOT_VISIBLE";
-      if (prompt.startsWith("Classify the CAMERA")) text = "OUTDOOR";
-      else if (prompt.includes("Find the storefront, sign, or entrance")) {
-        targetCalls++;
-        text = (scenario === "second-panorama" && targetCalls === 2) || ["verified-turn", "detour", "low-confidence"].includes(scenario) ? "0" : "NOT_VISIBLE";
-      } else if (prompt.includes("center of the user's photo")) {
-        currentCalls++;
-        assert.equal(targetCalls, currentCalls, "Step 2 must start before awaiting Step 1");
-        text = scenario === "conflict" ? "270" : scenario === "low-confidence" ? "NOT_VISIBLE" : "90";
-      } else if (prompt.includes("destination-focused Street View image for")) {
-        referenceCalls++;
-        assert.equal(signCalls, 1, "Sign close-up work should already be running");
-        text = "VISIBLE";
-      }
-      else if (prompt.includes("Transcribe the business names")) { signCalls++; text = "NO_TEXT"; }
-      else if (prompt.includes("orientation assistant for a blind pedestrian")) { guidanceCalls++; text = "NO_RELIABLE_LANDMARKS"; }
-      else assert.fail(`Unexpected prompt: ${prompt}`);
-      return { choices: [{ message: { content: text } }], usage: { total_tokens: 10 } };
-    });
-    let logged: any;
-    t.mock.method(lastMetersTestLogService, "record", async (row: any) => { logged = row; return "trial-test"; });
-    let answer: any;
-    const res = { status: () => res, json: (body: any) => { answer = body; } };
-    const now = Date.now();
-    await service.lastMetersRequest({ res } as any, { lat: 40.7, lng: -74, destination: "Citi", deviceHeading: 90,
-      gpsAccuracyMeters: 14, compassAccuracyLevel: 3, sensors: scenario === "missing-sensors" ? undefined : {
-      photoCapturedAt: now, positionTimestamp: now, headingTimestamp: now, headingReference: "true",
-      latestPosition: { lat: 40.7, lng: -74, accuracy: 14, timestamp: now },
-      latestHeading: 90, latestHeadingTimestamp: now, latestHeadingReference: "true",
-    } }, `data:image/jpeg;base64,${jpeg.toString("base64")}`, "/api/last-meters");
-    assert.equal(answer.testLogId, "trial-test");
-    assert.equal(logged.runKind, "field");
-    const expectedModules = ["ambiguous", "missing-sensors"].includes(scenario)
-      ? ["preCheck"]
-      : ["conflict", "stale"].includes(scenario)
-        ? ["preCheck", "currentViewMatch", "destinationMatch"]
-        : scenario === "verified-turn"
-          ? ["preCheck", "currentViewMatch", "destinationMatch", "turnDecision", "guidance"]
-          : ["preCheck", "currentViewMatch", "destinationMatch", "turnDecision"];
-    assert.deepEqual(Object.keys(logged.moduleTimingsMs).sort(), expectedModules.sort());
-    for (const ms of Object.values(logged.moduleTimingsMs)) {
-      assert.ok(typeof ms === "number" && Number.isFinite(ms) && ms >= 0);
-    }
-    assert.equal(logged.replayInput.sensors?.photoCapturedAt, scenario === "missing-sensors" ? undefined : now);
-    if (["verified-turn", "detour", "low-confidence", "ambiguous", "missing-sensors"].includes(scenario)) {
-      if (scenario === "verified-turn") {
-        assert.equal(guidanceCalls, 1);
-        assert.match(logged.turnInstruction, /90 degrees.*LEFT/i);
-        assert.equal(logged.targetHeading, 0);
-        assert.equal(logged.panoramaTargetHeading, 0);
-      } else {
-        assert.equal(guidanceCalls, 0);
-        assert.equal(logged.turnInstruction, undefined);
-        assert.equal(answer.guidanceKind, "withheld");
-        assert.ok(logged.safetyReasons.length);
-        if (scenario === "ambiguous" || scenario === "missing-sensors") assert.equal(lookups, 0);
-      }
-      return;
-    }
-    assert.equal(referenceCalls, scenario === "parallel-fallback" ? 1 : 0, "Only recent imagery should call Step 2B");
-    if (scenario === "conflict") {
-      assert.equal(answer.warning, "heading_sources_disagree");
-      assert.equal(logged.turnInstruction, undefined);
-      assert.equal(signCalls, 0);
-    } else if (scenario === "parallel-fallback") {
-      assert.equal(signCalls, 1);
-      assert.equal(logged.destinationReferenceUsed, true);
-      assert.equal(logged.turnInstruction, undefined);
-      assert.ok(logged.safetyReasons.includes("entrance_not_listed"));
-    } else {
-      assert.ok(signCalls > 0, "Stale imagery must still get Step 2C");
-      assert.ok(logged.steps.some((s: any) => s.response === "SKIPPED: stale_imagery"));
-      if (scenario === "second-panorama") {
-        assert.equal(logged.panoId, "second");
-        assert.deepEqual(logged.steps.filter((s: any) => s.name === "target_store_match").map((s: any) => s.panoId), ["first", "second"]);
-        assert.ok(logged.panoramaValidation.some((a: any) => a.status === "destination_not_visible"));
-      }
-    }
-  });
-}
+// Whole Last Meters runs on Elm Street. lastMetersExits.test.ts has one run for
+// every way a run can end; these check what the three steps do together.
+
+const NUMBER_105 = { text: "105", kind: "building_number" };
+
+test("a door without a name is the entrance when Street View shows the same one", async t => {
+  // Two metres from the door and without a compass, the map gives no direction.
+  const world = { ...await elmStreet(), phone: { east: 2, north: 6 }, gpsAccuracyMeters: 15, heading: undefined };
+  assert.equal((await runOnElmStreet(t, world)).body.warning, "direction_unclear");
+
+  world.replies.entrance_in_photo = entranceInPhoto("yes", "..EE.", "few_steps");
+  const { body, row, step, sent } = await runOnElmStreet(t, world);
+  assert.deepEqual([body.entranceGuidance.degrees, body.entranceGuidance.what, body.entranceGuidance.howFar], [6, "The entrance of Corner Books", "a few steps"]);
+  assert.deepEqual(row.dataSources.slice(2), ["street_view_panorama", "user_photo"], "neither the GPS nor the compass");
+
+  // The camera that showed the store looks at its entrance once more. It is 9 m away and shows 10 m of the wall, then 5 m.
+  const entrance = sent.filter(line => line.startsWith("streetview")).map(line => JSON.parse(line.slice("streetview ".length))).filter(({ fov }) => fov !== 40);
+  assert.deepEqual(entrance.map(({ pano }) => pano), ["camera0", "camera0"]);
+  assert.match(step("entrance_in_photo").prompt, new RegExp(`pano=camera0&heading=${entrance[0].heading}$`));
+  const radians = Math.PI / 180;
+  const metersToWall = 9 / Math.cos(entrance[0].heading * radians);
+  entrance.forEach(({ fov }, i) => assert.ok(Math.abs(2 * metersToWall * Math.tan((fov * radians) / 2) - [10, 5][i]) < 1.5, `${fov} degrees`));
+});
+
+test("a door number in the photo tells on which side of the door the user is", async t => {
+  // The user stands 14 m west of the door and faces number 105 across the road. The phone says 8 m.
+  const world = { ...await elmStreet(), phone: { east: -8, north: 6 }, gpsAccuracyMeters: 10, heading: 200 };
+  assert.equal((await runOnElmStreet(t, world)).body.warning, "direction_unclear");
+
+  world.replies.photo_signs = signsInPhoto([NUMBER_105], [[], [NUMBER_105], [NUMBER_105], [NUMBER_105], []]);
+  const { body, step } = await runOnElmStreet(t, world);
+  assert.match(step("user_location").prompt, /"105"/);
+  // From there the door is 118 degrees to the left. A turn is right when the door is then within 45 degrees of straight ahead.
+  assert.ok(Math.abs(body.entranceGuidance.degrees + 118) <= 45, `got ${body.entranceGuidance.degrees}`);
+});
+
+test("nothing sent to Street View or OpenAI depends on where the user stands", async t => {
+  const sent = [];
+  for (const phone of [{ east: 20, north: 6 }, { east: -31, north: -7 }]) {
+    const world = await elmStreet();
+    sent.push((await runOnElmStreet(t, { ...world, phone })).sent.sort());
+  }
+  assert.ok(sent[0].some(line => line.startsWith("metadata")) && sent[0].some(line => line.startsWith("streetview")));
+  assert.deepEqual(sent[0], sent[1]);
+});
+
+test("a photo that does not show the store for sure leaves the answer to the map", async t => {
+  const answers = [];
+  const late = new Error("Request timed out.");
+  for (const [told, signs, compared] of [
+    [storeInPhoto("no"), signsInPhoto(), entranceInPhoto("no")], [storeInPhoto("unsure"), signsInPhoto(), entranceInPhoto("unsure", "EEEEE")], [late, late, late],
+  ]) {
+    const world = await elmStreet();
+    Object.assign(world.replies, { destination_in_photo: told, photo_signs: signs, entrance_in_photo: compared });
+    answers.push((await runOnElmStreet(t, world)).body.entranceGuidance);
+  }
+  assert.ok(answers[0].degrees > 70 && answers[0].degrees < 110, `to the right, got ${answers[0].degrees}`);
+  assert.deepEqual(answers.slice(1), [answers[0], answers[0]]);
+});
+
+test("the photo alone answers when it shows the store, whatever the map says", async t => {
+  // On the map the store is behind the user.
+  const world = await elmStreet();
+  world.replies.destination_in_photo = storeInPhoto("yes", "name", "Corner Books", "EE...", "few_steps");
+  const { body, row } = await runOnElmStreet(t, world);
+  assert.deepEqual([body.entranceGuidance.degrees, body.entranceGuidance.what, body.entranceGuidance.howFar], [-18, "The entrance of Corner Books", "a few steps"]);
+  assert.equal(row.targetHeading, 162);
+});
+
+test("a store that fills the photo is straight ahead", async t => {
+  const world = await elmStreet();
+  world.replies.destination_in_photo = storeInPhoto("yes", "brand", "Corner Books", "f...f", "cannot_tell");
+  const { body } = await runOnElmStreet(t, world);
+  assert.deepEqual([body.entranceGuidance.degrees, body.entranceGuidance.what], [0, "The front of Corner Books"]);
+  assert.match(body.entranceGuidance.notes, /^I can't see its door in the photo\. Check for a street in between\./);
+});
+
+test("an address the city does not know only gets a turn when Street View shows the store", async t => {
+  const world = await elmStreet();
+  world.places = [placeAt(world.town, { east: 0, north: 12 }, { vicinity: "Old Mill, Sometown" })];
+  const seen = await runOnElmStreet(t, world);
+  assert.ok(Math.abs(seen.body.entranceGuidance.degrees - 90) < 20);
+
+  world.replies.store_entrance = storeInStreetView();
+  const notSeen = await runOnElmStreet(t, world);
+  assert.equal(notSeen.body.warning, "direction_unclear");
+  assert.match(notSeen.body.output, /I could not find its entrance on the map\. Source/);
+});
+
+test("another store's door in Street View is not taken for the entrance", async t => {
+  const world = await elmStreet();
+  world.replies.store_entrance = storeInStreetView({ ...DOOR_IN_STREET_VIEW, evidence: "Elm Pharmacy" });
+  world.replies.entrance_in_photo = entranceInPhoto("yes", "..E..");
+  const { step } = await runOnElmStreet(t, world);
+  assert.match(step("turn").response, /Entrance from: door_number\.$/);
+  assert.equal(step("entrance_in_photo"), undefined, "nor is the photo compared with it");
+});
+
+test("an answer only speaks of the entrance when a picture shows the door", async t => {
+  const answer = async (shown: Record<string, string>) => {
+    const world = await elmStreet();
+    world.replies.store_entrance = storeInStreetView(shown);
+    const { body, step } = await runOnElmStreet(t, world);
+    return [/Entrance from: (\w+)\.$/.exec(step("turn").response)?.[1], body.entranceGuidance.what, body.entranceGuidance.notes.split(". ")[0]];
+  };
+  const withoutDoor = ["The front of Corner Books", "I can't see its door in Street View"];
+  assert.deepEqual((await answer(DOOR_IN_STREET_VIEW)).slice(0, 2), ["street_view_door", "The entrance of Corner Books"]);
+  assert.deepEqual(await answer({ ...DOOR_IN_STREET_VIEW, points_to: "sign" }), ["street_view_sign", ...withoutDoor]);
+  assert.deepEqual(await answer({}), ["door_number", ...withoutDoor], "Street View does not show the store at all");
+});
+
+test("Street View pictures are not saved, only a link to what the camera showed", async t => {
+  const { row, step } = await runOnElmStreet(t, await elmStreet());
+  assert.equal(step("store_entrance").panoId, "camera0");
+  assert.match(step("store_entrance").prompt, /Pictures: https:\/\/www\.google\.com\/maps\/@\?api=1&map_action=pano&pano=camera0&heading=\d+$/);
+  assert.doesNotMatch(JSON.stringify({ ...row, userPhoto: undefined }), /data:image/);
+});
+
+test("the steps are announced once, in order", async t => {
+  const announced = async (change: Partial<Awaited<ReturnType<typeof elmStreet>>>) => {
+    const modules: LastMetersModule[] = [];
+    await runOnElmStreet(t, { ...await elmStreet(), ...change }, { onProgress: ({ module }) => modules.push(module) });
+    return modules;
+  };
+  assert.deepEqual(await announced({}), ["preCheck", "destinationMatch", "currentViewMatch", "turnDecision"]);
+  assert.deepEqual(await announced({ places: [] }), ["preCheck"]);
+});
 
 test("Last Meters hands a question to the Question service it was given", async t => {
   t.mock.method(axios, "get", async (url: string) => { throw new Error(`Unexpected request: ${url}`); });
@@ -131,16 +142,11 @@ test("Last Meters hands a question to the Question service it was given", async 
     asked.push(content);
     ctx.res.status(200).json({ output: "answered" });
   } };
-  const service = new LastMetersService(questionService);
   let answer: any;
   const res = { status: () => res, json: (body: any) => { answer = body; } };
-  const now = Date.now();
-  await service.lastMetersRequest({ res } as any, { lat: 40.7, lng: -74, destination: "When is the next A train?", deviceHeading: 90,
-    gpsAccuracyMeters: 14, compassAccuracyLevel: 3, sensors: {
-    photoCapturedAt: now, positionTimestamp: now, headingTimestamp: now, headingReference: "true",
-    latestPosition: { lat: 40.7, lng: -74, accuracy: 14, timestamp: now },
-    latestHeading: 90, latestHeadingTimestamp: now, latestHeadingReference: "true",
-  } }, "data:image/jpeg;base64,photo", "/api/last-meters");
+  await new LastMetersService(questionService).lastMetersRequest(
+    { res } as any, { lat: 40.7, lng: -74, destination: "When is the next A train?", deviceHeading: 90, gpsAccuracyMeters: 14 },
+    (await elmStreet()).image, "/api/last-meters");
   assert.deepEqual(answer, { output: "answered" });
   assert.deepEqual(asked, [{
     text: "When is the next A train?",
@@ -148,4 +154,9 @@ test("Last Meters hands a question to the Question service it was given", async 
     coords: { latitude: 40.7, longitude: -74, accuracy: 14, heading: 90 },
     analytics: { feature: "mta" },
   }]);
+});
+
+test("the store's name is asked for as Google spells it", async t => {
+  const { sent } = await runOnElmStreet(t, { ...await elmStreet(), destination: "corner books" });
+  assert.ok(sent.some(line => line.includes(`The place: \\"${BOOKS.placeName}\\"`)));
 });

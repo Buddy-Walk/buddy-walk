@@ -1,4 +1,4 @@
-import { MobileLastMetersService } from "../services/mobileLastMeters";
+import { LastMetersService } from "../services/lastMetersService";
 import { Request, Response } from "express";
 import { canRunLocalLastMeters } from "../config/serverMode";
 import { parseLastMetersRequest } from "../utils/lastMetersReplay";
@@ -8,7 +8,7 @@ import {
   LAST_METERS_PROGRESS_CONTENT_TYPE, type LastMetersProgressEvent, type LastMetersStreamEvent,
 } from "../../src/utils/lastMetersProgress";
 
-const lastMetersService = new MobileLastMetersService();
+const lastMetersService = new LastMetersService();
 
 function openProgressResponse(res: Response) {
   let streaming = false;

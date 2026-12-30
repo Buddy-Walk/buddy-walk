@@ -2,10 +2,9 @@ import { resolveLastMetersStep } from "./resolveLastMetersStep";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import axios from "axios";
-import { findEntrance, verifyDestination } from "../../server/services/lastMetersDestination";
+import { findMapPoint, verifyDestination } from "../../server/services/lastMetersDestination";
 import { LastMetersTrial } from "../../server/services/lastMetersTrial";
 import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
-import { strictLastMetersGuidancePolicy } from "../../server/utils/lastMetersGuidancePolicy";
 import type { LatLng } from "../../server/services/googleMaps";
 import { getVerifiedNearbyDestination, type VerifiedNearbyDestination } from "../../server/services/verifiedDestination";
 import type { LastMetersRequestInput } from "../../server/utils/lastMetersReplay";
@@ -16,7 +15,7 @@ const REQUEST: LastMetersRequestInput = { destination: "McDonald's", lat: 40.7, 
 /** Straight north of the user, about 50 meters away. */
 const NEAR = { lat: 40.70045, lng: -74 };
 
-/** The Verified destination findEntrance starts from: about 56 meters north of the user. */
+/** The Verified destination findMapPoint starts from: about 56 meters north of the user. */
 const DESTINATION: VerifiedNearbyDestination = {
   placeId: "mcdonalds",
   placeName: "McDonald's",
@@ -69,7 +68,6 @@ function arrange(t: TestContext, google: Google) {
   const trial = new LastMetersTrial({
     request: REQUEST, image: "data:image/jpeg;base64,AAAA",
     options: { retry: { retryOf: "original-1", panoramaMode: "fresh", defaultsApplied: [], replayInput: { receivedAt: NOW } as any } },
-    policy: strictLastMetersGuidancePolicy,
   });
   /** End the Trial so its saved row shows what the step logged. */
   const saved = async () => {
@@ -105,9 +103,8 @@ test("verifyDestination ends the run when no nearby place matches, saving what G
   const answer = result.kind === "exit" ? result.result : assert.fail();
   const output = "I could not verify a nearby McDonald's from your current location. Try a more specific name or street address. Source: Google Maps.";
   assert.equal(answer.kind, "response");
-  assert.deepEqual(answer.kind === "response" && answer.body, {
-    output, testLogId: "trial-1", mode: undefined, testScenario: "destination_unverified", warning: "destination_not_verified",
-  });
+  assert.deepEqual(answer.kind === "response" && [answer.body.output, answer.body.testScenario, answer.body.warning],
+    [output, "destination_unverified", "destination_not_verified"]);
   const row = rows[0];
   assert.deepEqual(
     { success: row.success, error: row.error, finalOutput: row.finalOutput, placesSearches: row.placesSearches, dataSources: row.dataSources },
@@ -135,7 +132,7 @@ test("verifyDestination asks for the street address when another branch is about
   const answer = result.kind === "exit" ? result.result : assert.fail();
   assert.deepEqual(answer.kind === "response" && answer.body.output,
     "I found more than one nearby McDonald's. Please specify the street address: 10 Test Street or 12 Test Street.");
-  assert.deepEqual(rows[0].safetyReasons, ["destination_branch_ambiguous"]);
+  assert.equal(rows[0].error, "destination_branch_ambiguous");
 });
 
 test("verifyDestination ignores a permanently closed branch at the same distance", async t => {
@@ -173,81 +170,77 @@ test("verifyDestination names only another branch's address when the destination
     "I found more than one nearby McDonald's. Please specify the street address: 10 Test Street or 12 Test Street.");
 });
 
-test("findEntrance aims at the map pin when Google lists no building", async t => {
+/** Google's own map pin for DESTINATION. */
+const PIN = { source: "places_pin", location: { lat: 40.7005, lng: -74 }, distanceMeters: 56 };
+
+test("findMapPoint takes the map pin when Google lists no building", async t => {
   const { trial, requests, saved } = arrange(t, { places: [] });
 
-  const { entrance, closedNotice } = await findEntrance(trial, REQUEST, DESTINATION);
+  const { mapPoint, closedNotice } = await findMapPoint(trial, REQUEST, DESTINATION);
 
-  assert.deepEqual(entrance, { source: "places_pin", location: { lat: 40.7005, lng: -74 }, distanceMeters: 56 });
+  assert.deepEqual(mapPoint, PIN);
   assert.equal(closedNotice, "");
   assert.equal(requests.filter(url => url.includes("/geocode/")).length, 1);
   const row = await saved();
   assert.deepEqual(
-    { entranceSource: row.entranceSource, entranceLat: row.entranceLat, destinationDistanceMeters: row.destinationDistanceMeters, steps: row.steps },
-    { entranceSource: "places_pin", entranceLat: undefined, destinationDistanceMeters: 56, steps: [] },
+    { entranceSource: row.entranceSource, entranceLat: row.entranceLat, destinationDistanceMeters: row.destinationDistanceMeters },
+    { entranceSource: "places_pin", entranceLat: undefined, destinationDistanceMeters: 56 },
   );
+  assert.deepEqual(row.steps.map((step: any) => [step.name, step.response]), [["proximity_gate", "NEAR: 56 meters"]]);
 });
 
-test("findEntrance falls back to the map pin when the Geocoding request fails", async t => {
+test("findMapPoint falls back to the map pin when the Geocoding request fails", async t => {
   const { trial } = arrange(t, { places: [], failure: new Error("timeout of 8000ms exceeded") });
   t.mock.method(console, "warn", () => undefined);
 
-  const { entrance } = await findEntrance(trial, REQUEST, DESTINATION);
-
-  assert.deepEqual(entrance, { source: "places_pin", location: { lat: 40.7005, lng: -74 }, distanceMeters: 56 });
+  assert.deepEqual((await findMapPoint(trial, REQUEST, DESTINATION)).mapPoint, PIN);
 });
 
-test("findEntrance aims at the listed entrance nearest the user and notes when they are beside the building", async t => {
-  // The outline's south edge is about 17 meters north of the user, within the 20 meter allowance.
-  const outline = [[-74.0002, 40.70015], [-73.9998, 40.70015], [-73.9998, 40.7006], [-74.0002, 40.7006], [-74.0002, 40.70015]];
+test("findMapPoint takes the listed entrance nearest the user", async t => {
   const { trial, saved } = arrange(t, { places: [], building: {
-    buildings: [{ place_id: "mcdonalds", building_outlines: [{ display_polygon: { type: "Polygon", coordinates: [outline] } }] }],
+    buildings: [{ place_id: "mcdonalds" }],
     entrances: [
       { location: { lat: 40.7004, lng: -74 }, building_place_id: "mcdonalds" },
       { location: { lat: 40.7006, lng: -74 }, building_place_id: "mcdonalds" },
     ],
   } });
 
-  const { entrance } = await findEntrance(trial, REQUEST, DESTINATION);
+  const { mapPoint } = await findMapPoint(trial, REQUEST, DESTINATION);
 
-  assert.deepEqual({ ...entrance, distanceMeters: Math.round(entrance.distanceMeters) },
-    { source: "geocoding_entrance", location: { lat: 40.7004, lng: -74 }, distanceMeters: 44, besideBuilding: true });
+  assert.deepEqual({ ...mapPoint, distanceMeters: Math.round(mapPoint.distanceMeters) },
+    { source: "geocoding_entrance", location: { lat: 40.7004, lng: -74 }, distanceMeters: 44 });
   const row = await saved();
   assert.deepEqual(
-    { entranceSource: row.entranceSource, entranceLat: row.entranceLat, besideBuilding: row.besideBuilding, dataSources: row.dataSources },
-    { entranceSource: "geocoding_entrance", entranceLat: 40.7004, besideBuilding: true, dataSources: ["google_building_entrances"] },
+    { entranceSource: row.entranceSource, entranceLat: row.entranceLat, dataSources: row.dataSources },
+    { entranceSource: "geocoding_entrance", entranceLat: 40.7004, dataSources: ["google_building_entrances"] },
   );
-  assert.deepEqual(row.steps.map((step: any) => [step.name, step.response, step.model, step.success]),
-    [["building_entrances", "NEAREST_ENTRANCE: 44 meters (2 listed); USER_BESIDE_BUILDING", "google-geocoding", true]]);
+  assert.deepEqual(row.steps.map((step: any) => [step.name, step.response, step.model, step.success]), [
+    ["building_entrances", "NEAREST_ENTRANCE: 44 meters (2 listed)", "google-geocoding", true],
+    ["proximity_gate", "NEAR: 44 meters", "google-places", true],
+  ]);
 });
 
-test("findEntrance keeps the map pin, noting the outline, when the building lists no entrances", async t => {
+test("findMapPoint keeps the map pin when the building lists no entrances", async t => {
   const { trial, saved } = arrange(t, { places: [], building: { buildings: [{ place_id: "mcdonalds" }], entrances: [] } });
 
-  const { entrance } = await findEntrance(trial, REQUEST, DESTINATION);
-
-  assert.deepEqual(entrance, { source: "places_pin", location: { lat: 40.7005, lng: -74 }, distanceMeters: 56, besideBuilding: false });
-  const row = await saved();
-  assert.deepEqual(row.steps.map((step: any) => [step.name, step.response, step.success]),
-    [["building_entrances", "NO_ENTRANCES_LISTED", false]]);
+  assert.deepEqual((await findMapPoint(trial, REQUEST, DESTINATION)).mapPoint, PIN);
+  const [step] = (await saved()).steps;
+  assert.deepEqual([step.name, step.response, step.success], ["building_entrances", "NO_ENTRANCES_LISTED", false]);
 });
 
-test("findEntrance ignores another building's entrances for a small business inside it", async t => {
+test("findMapPoint ignores another building's entrances for a small business inside it", async t => {
   const { trial } = arrange(t, { places: [], building: {
     buildings: [{ place_id: "office-tower" }], entrances: [{ location: { lat: 40.7004, lng: -74 }, building_place_id: "office-tower" }],
   } });
 
-  const { entrance } = await findEntrance(trial, REQUEST, DESTINATION);
-
-  assert.equal(entrance.source, "places_pin");
-  assert.equal(entrance.besideBuilding, undefined);
+  assert.deepEqual((await findMapPoint(trial, REQUEST, DESTINATION)).mapPoint, PIN);
 });
 
-test("findEntrance warns when Google lists the destination as closed", async t => {
+test("findMapPoint warns when Google lists the destination as closed", async t => {
   const { trial } = arrange(t, { places: [] });
 
-  const closedNow = await findEntrance(trial, REQUEST, { ...DESTINATION, openNow: false });
-  const temporarilyClosed = await findEntrance(trial, REQUEST, { ...DESTINATION, openNow: false, businessStatus: "CLOSED_TEMPORARILY" });
+  const closedNow = await findMapPoint(trial, REQUEST, { ...DESTINATION, openNow: false });
+  const temporarilyClosed = await findMapPoint(trial, REQUEST, { ...DESTINATION, openNow: false, businessStatus: "CLOSED_TEMPORARILY" });
 
   assert.equal(closedNow.closedNotice, " Google Maps lists McDonald's as closed right now.");
   assert.equal(temporarilyClosed.closedNotice, " Google Maps lists McDonald's as temporarily closed.");
@@ -283,7 +276,7 @@ for (const [accuracy, expected] of [[5, "ok"], [40, "exit"]] as const) test(`Las
   const { trial, rows } = arrange(t, { places: [business("a", "Target", 50, "1 A St"), business("b", "Target", 80, "2 B St")] });
   const result = await resolveLastMetersStep(await verifyDestination(trial, { ...REQUEST, gpsAccuracyMeters: accuracy }, "Target"));
   assert.equal(result.kind, expected);
-  if (expected === "exit") assert.deepEqual(rows[0].safetyReasons, ["destination_branch_ambiguous"]);
+  if (expected === "exit") assert.equal(rows[0].error, "destination_branch_ambiguous");
 });
 
 test("Last Meters explicit business address selects the requested branch, not the nearest branch", async t => {
@@ -324,7 +317,7 @@ test("Last Meters ambiguity examines eligible candidates beyond the first eight 
   ] });
   const result = await resolveLastMetersStep(await verifyDestination(trial, REQUEST, "Target"));
   assert.equal(result.kind, "exit");
-  assert.deepEqual(rows[0].safetyReasons, ["destination_branch_ambiguous"]);
+  assert.equal(rows[0].error, "destination_branch_ambiguous");
   assert.equal(rows[0].placeCandidates.length, 10);
 });
 

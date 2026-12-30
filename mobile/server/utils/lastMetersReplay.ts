@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { type LastMetersSensors, validPoint } from "../../src/utils/lastMetersSafety";
 
 /** Bump by hand whenever a change could alter Last Meters results. */
-export const LAST_METERS_PIPELINE_VERSION = "3.0.0-safety-gated";
+export const LAST_METERS_PIPELINE_VERSION = "4.0.0-three-steps";
 
 /** Version label for runs another server handled through the upstream proxy. */
 export const UPSTREAM_PIPELINE_VERSION = "upstream-proxy";
@@ -33,14 +33,14 @@ export interface LastMetersRequestInput {
   deviceHeading?: number;
   gpsAccuracyMeters?: number;
   compassAccuracyLevel?: number;
-  /** Capture timestamps and live readings the safety gate checks. */
+  /** When the phone took the photo and its readings. Only saved with the Trial. */
   sensors?: LastMetersSensors;
 }
 
 /** Version 1 snapshot. The photo itself lives on the log's userPhoto. */
 export interface ReplayInput {
   schemaVersion: typeof REPLAY_INPUT_VERSION;
-  /** When the server received the request; replays evaluate sensor freshness at this time. */
+  /** When the server received the request. */
   receivedAt: number;
   lat: number;
   lng: number;
@@ -71,7 +71,8 @@ export interface ReplayAssessment {
   defaultsApplied: string[];
   /** The snapshot upgraded to REPLAY_INPUT_VERSION, ready to run. */
   input?: ReplayInput;
-  originalPanorama: { available: boolean; panoId?: string; panoramaDate?: string; reason?: string };
+  /** Never available: the console greys the choice out and shows the reason. */
+  originalPanorama: { available: false; reason: string };
 }
 
 /** The log fields a replay assessment reads. */
@@ -86,8 +87,6 @@ export interface ReplayableLog {
   userPhoto?: string;
   /** Whether the user photo can be replayed, for rows read without the photo. */
   userPhotoReplayable?: boolean;
-  panoId?: string;
-  panoramaDate?: string;
   testScenario?: string;
 }
 
@@ -97,19 +96,17 @@ type UpgradeResult =
 
 export type ReplayUpgrade = (input: StoredReplayInput) => UpgradeResult;
 
+const NO_CAPTURE_TIMES =
+  "This test did not save when the phone read its location and compass, so they may not belong to the photo. " +
+  "A retry could point the wrong way.";
+
 /**
  * Upgrade steps keyed by the version they upgrade from. Logs written before
- * snapshots existed (version 0) never recorded the capture timestamps the
- * safety gate requires, and the gate withholds every turn without them, so
+ * snapshots existed (version 0) never recorded the capture timestamps, so
  * they cannot be brought to version 1.
  */
 export const REPLAY_INPUT_UPGRADES: Record<number, ReplayUpgrade> = {
-  0: () => ({
-    ok: false,
-    reason:
-      "This test was recorded before the app saved the phone's capture timestamps. " +
-      "A retry needs them, or every turn is withheld.",
-  }),
+  0: () => ({ ok: false, reason: NO_CAPTURE_TIMES }),
 };
 
 function finiteNumber(value: unknown): number | undefined {
@@ -152,7 +149,6 @@ export function parseLastMetersRequest(body: unknown): LastMetersRequestInput | 
     deviceHeading: finiteNumber(record.heading),
     gpsAccuracyMeters: finiteNumber(record.gpsAccuracyMeters),
     compassAccuracyLevel: finiteNumber(record.compassAccuracyLevel),
-    // Checked field by field by the safety gate, which withholds on anything invalid.
     sensors: sensors && typeof sensors === "object" ? (sensors as LastMetersSensors) : undefined,
   };
 }
@@ -261,7 +257,7 @@ function validateCurrentInput(input: StoredReplayInput): ReplayInput | string {
   const receivedAt = finiteNumber(input.receivedAt);
   if (receivedAt === undefined) return "The time the request was received was not recorded.";
   if (!input.sensors || typeof input.sensors !== "object") {
-    return "The phone's capture timestamps weren't recorded for this test. A retry needs them, or every turn is withheld.";
+    return NO_CAPTURE_TIMES;
   }
   return {
     schemaVersion: REPLAY_INPUT_VERSION,
@@ -288,12 +284,10 @@ export function assessReplay(
   upgrades: Record<number, ReplayUpgrade> = REPLAY_INPUT_UPGRADES,
   currentVersion: number = REPLAY_INPUT_VERSION,
 ): ReplayAssessment {
-  const originalPanorama: ReplayAssessment["originalPanorama"] = log.panoId
-    ? { available: true, panoId: log.panoId, ...(log.panoramaDate ? { panoramaDate: log.panoramaDate } : {}) }
-    : {
-        available: false,
-        reason: "The original test did not record a Street View pano ID.",
-      };
+  const originalPanorama: ReplayAssessment["originalPanorama"] = {
+    available: false,
+    reason: "Last Meters no longer uses a panorama around the user, so there is none to keep.",
+  };
   const blocked = (reason: string, sourceVersion?: number, incompatible?: boolean): ReplayAssessment => ({
     status: "not_replayable",
     reason,

@@ -17,6 +17,7 @@ COPY src/utils/trainLine.ts ./src/utils/trainLine.ts
 COPY src/utils/lastMetersInput.ts ./src/utils/lastMetersInput.ts
 COPY src/utils/lastMetersSafety.ts ./src/utils/lastMetersSafety.ts
 COPY src/utils/mobileLastMetersGuidance.ts ./src/utils/mobileLastMetersGuidance.ts
+COPY src/utils/entranceGuidance.ts ./src/utils/entranceGuidance.ts
 COPY src/utils/turnInstruction.ts ./src/utils/turnInstruction.ts
 COPY src/utils/lastMetersProgress.ts ./src/utils/lastMetersProgress.ts
 

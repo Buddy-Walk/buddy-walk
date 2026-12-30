@@ -33,6 +33,11 @@ export interface lastMetersTestStepInterface {
   panoId?: string;
 }
 
+/**
+ * One Trial. Trials from before pipeline 4.0.0 compared the compass with a
+ * panorama around the user and had more checks. Their fields stay, so that the
+ * Team console can still show them.
+ */
 export interface lastMetersTestLogInterface {
   /** Bumped by hand whenever a change could alter results. */
   pipelineVersion?: string;

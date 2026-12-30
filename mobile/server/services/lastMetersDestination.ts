@@ -6,7 +6,6 @@ import {
 } from "../utils/lastMetersNavigation";
 import type { LastMetersRequestInput } from "../utils/lastMetersReplay";
 import {
-  isBesideBuilding,
   parseBuildingGeometry,
   selectNearestEntrance,
   usesBuildingEntrances,
@@ -19,19 +18,10 @@ import {
   getVerifiedNearbyDestination,
   type VerifiedNearbyDestination,
 } from "./verifiedDestination";
-import type { GuidanceTarget, LastMetersTrial, StepResult } from "./lastMetersTrial";
+import type { LastMetersTrial, MapPoint, StepResult } from "./lastMetersTrial";
 
 /** Where the user stood when the photo was taken. */
 type UserPosition = Pick<LastMetersRequestInput, "lat" | "lng" | "gpsAccuracyMeters">;
-
-/** The prompt logged with every proximity_gate step. */
-export function proximityGatePrompt(destinationQuery: string): string {
-  return (
-    `Resolve "${destinationQuery}" near the user's coordinates and use exact ` +
-    `panorama matching only within ${LAST_METERS_EXACT_RADIUS_METERS} meters ` +
-    "plus the phone's reported GPS error."
-  );
-}
 
 /** Finds the Verified destination near the user, or ends the run when none is verified. */
 export async function verifyDestination(
@@ -64,7 +54,7 @@ export async function verifyDestination(
         : "Destination proximity lookup failed.";
     trial.step({
       name: "proximity_gate",
-      prompt: proximityGatePrompt(destinationQuery),
+      prompt: `Find "${destinationQuery}" near the user's coordinates.`,
       response: "DESTINATION_NOT_VERIFIED",
       model: "google-places",
       success: false,
@@ -88,7 +78,11 @@ export async function verifyDestination(
   if (ambiguity.length) {
     return {
       kind: "exit",
-      respond: () => trial.withhold(["destination_branch_ambiguous"], `I found more than one nearby ${destinationQuery}. Please specify the street address: ${verifiedDestination.placeAddress} or ${ambiguity.slice(0, 2).map(c => c.address).join(" or ")}.`),
+      respond: () => trial.answer({ warning: "destination_branch_ambiguous" }, {
+        finalOutput: `I found more than one nearby ${destinationQuery}. Please specify the street address: ${verifiedDestination.placeAddress} or ${ambiguity.slice(0, 2).map(c => c.address).join(" or ")}.`,
+        success: false,
+        error: "destination_branch_ambiguous",
+      }),
     };
   }
   return { kind: "ok", value: verifiedDestination };
@@ -124,16 +118,16 @@ async function getBuildingGeometry(
 }
 
 /**
- * Where to aim for the Verified destination: its nearest listed building
- * entrance, or else its map pin, plus a notice when Google lists it as closed.
+ * Google's own point for the Verified destination: the nearest building
+ * entrance it lists, or else the map pin. Also a notice when Google lists the
+ * place as closed.
  */
-export async function findEntrance(
+export async function findMapPoint(
   trial: LastMetersTrial,
-  request: UserPosition,
+  { lat, lng }: Pick<UserPosition, "lat" | "lng">,
   verifiedDestination: VerifiedNearbyDestination,
-): Promise<{ entrance: GuidanceTarget; closedNotice: string }> {
-  const { lat, lng, gpsAccuracyMeters } = request;
-  let entrance: GuidanceTarget = {
+): Promise<{ mapPoint: MapPoint; closedNotice: string }> {
+  let mapPoint: MapPoint = {
     source: "places_pin",
     location: verifiedDestination.location,
     distanceMeters: verifiedDestination.distanceMeters,
@@ -149,39 +143,39 @@ export async function findEntrance(
       buildingGeometry,
     )
   ) {
-    const besideBuilding = isBesideBuilding(
-      { lat, lng },
-      buildingGeometry.outlines,
-      gpsAccuracyMeters,
-    );
     const nearestEntrance = selectNearestEntrance(
       { lat, lng },
       buildingGeometry.entrances,
     );
-    entrance = nearestEntrance
-      ? {
-          source: "geocoding_entrance",
-          location: nearestEntrance.entrance.location,
-          distanceMeters: nearestEntrance.distanceMeters,
-          besideBuilding,
-        }
-      : { ...entrance, besideBuilding };
+    if (nearestEntrance) {
+      mapPoint = {
+        source: "geocoding_entrance",
+        location: nearestEntrance.entrance.location,
+        distanceMeters: nearestEntrance.distanceMeters,
+      };
+    }
     trial.source("google_building_entrances");
     trial.step({
       name: "building_entrances",
       prompt:
         "Use the Google Geocoding building entrance nearest the user instead of the single map pin.",
       response:
-        (nearestEntrance
+        nearestEntrance
           ? `NEAREST_ENTRANCE: ${Math.round(nearestEntrance.distanceMeters)} meters ` +
             `(${buildingGeometry.entrances.length} listed)`
-          : "NO_ENTRANCES_LISTED") +
-        (besideBuilding ? "; USER_BESIDE_BUILDING" : ""),
+          : "NO_ENTRANCES_LISTED",
       model: "google-geocoding",
       success: nearestEntrance !== null,
     });
   }
-  trial.note({ entrance });
+  trial.note({ mapPoint });
+  trial.step({
+    name: "proximity_gate",
+    prompt: `Last Meters guidance is only given within ${LAST_METERS_EXACT_RADIUS_METERS} meters.`,
+    response: `${mapPoint.distanceMeters <= LAST_METERS_EXACT_RADIUS_METERS ? "NEAR" : "TOO_FAR"}: ${Math.round(mapPoint.distanceMeters)} meters`,
+    model: "google-places",
+    success: true,
+  });
 
   const closedNotice =
     verifiedDestination.businessStatus === "CLOSED_TEMPORARILY"
@@ -189,5 +183,5 @@ export async function findEntrance(
       : verifiedDestination.openNow === false
         ? buildClosedNowNotice(verifiedDestination.placeName)
         : "";
-  return { entrance, closedNotice };
+  return { mapPoint, closedNotice };
 }

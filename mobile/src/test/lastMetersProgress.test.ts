@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import test, { type TestContext } from 'node:test';
 import express from 'express';
 import { mountLastMeters } from '../../server/routes/lastMeters';
-import { MobileLastMetersService } from '../../server/services/mobileLastMeters';
+import { LastMetersService } from '../../server/services/lastMetersService';
 import { OpenAIQuestionService } from '../../server/services/openAIQuestionService';
 import { requestLastMetersProgress } from '../api/lastMetersProgress';
 import { LAST_METERS_PROGRESS_CONTENT_TYPE, type LastMetersProgressEvent } from '../utils/lastMetersProgress';
@@ -30,7 +30,7 @@ test('HTTP progress arrives before the final body, and the old client receives i
   const body = { output: 'Turn right.', targetHeading: 170, testLogId: 'trial-fixture' };
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
-  const mockedPipeline = t.mock.method(MobileLastMetersService.prototype, 'runLastMeters',
+  const mockedPipeline = t.mock.method(LastMetersService.prototype, 'runLastMeters',
     async (_request, _image, options) => {
       options?.onProgress?.({ type: 'module_started', module: 'preCheck' });
       await gate;
@@ -57,7 +57,7 @@ test('HTTP progress arrives before the final body, and the old client receives i
 
 test('an unexpected HTTP streaming failure uses the existing 500 error body', async t => {
   const url = await startServer(t);
-  t.mock.method(MobileLastMetersService.prototype, 'runLastMeters', async (_request, _image, options) => {
+  t.mock.method(LastMetersService.prototype, 'runLastMeters', async (_request, _image, options) => {
     options?.onProgress?.({ type: 'module_started', module: 'preCheck' });
     throw new Error('private fixture text');
   });
@@ -68,7 +68,7 @@ test('an unexpected HTTP streaming failure uses the existing 500 error body', as
 
 test('Last Meters requests routed to Question stream that service’s existing body', async t => {
   const url = await startServer(t);
-  t.mock.method(MobileLastMetersService.prototype, 'runLastMeters', async (_request, _image, options) => {
+  t.mock.method(LastMetersService.prototype, 'runLastMeters', async (_request, _image, options) => {
     options?.onProgress?.({ type: 'module_started', module: 'preCheck' });
     return { kind: 'question', textRequest: { text: 'When is the next A train?' } };
   });

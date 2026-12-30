@@ -1,4 +1,15 @@
-import { doorAt, drawCityPlan, toLatLng, type CitySquare, type LatLng, type Point } from "../../server/utils/cityPlan";
+import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import axios from "axios";
+import OpenAI from "openai";
+import sharp from "sharp";
+import { LastMetersService, type LastMetersRunOptions } from "../../server/services/lastMetersService";
+import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
+import {
+  distanceMeters, doorAt, drawCityPlan, loadCityPlan, toLatLng, toPoint, type CitySquare, type LatLng, type Point,
+} from "../../server/utils/cityPlan";
+import { setTestEnv } from "./testEnv";
 
 // An invented town for the Last Meters tests. Elm Street runs from west to
 // east, 10 m wide, with a sidewalk of 4 m and a row of shops 20 m wide on each
@@ -72,3 +83,110 @@ export const DOOR_IN_STREET_VIEW = { answer: "found", identified_by: "name", evi
 /** Whether the photo shows the entrance that Street View shows, and in which of its parts. */
 export const entranceInPhoto = (answer: string, parts = ".....", howFar = "cannot_tell") =>
   JSON.stringify({ street_view_shows: "A shop.", photo_shows: "A door.", same: "", different: "", same_front: answer, how_far: howFar, ...sidesOf(parts) });
+
+/** One app request, and what Google, the city and OpenAI answer to it. */
+export interface World {
+  town: LatLng;
+  /** Where the phone says it is, in metres from the middle of the town. */
+  phone: Point;
+  heading?: number;
+  gpsAccuracyMeters: number;
+  destination: string;
+  image: string;
+  /** Nearby Search results; the first is the store. */
+  places: object[];
+  cityAnswers: boolean;
+  replies: Record<"destination_in_photo" | "photo_signs" | "store_entrance" | "entrance_in_photo", string | Error>;
+}
+
+export function placeAt(town: LatLng, point: Point, changes: object = {}): object {
+  return {
+    place_id: "books", name: BOOKS.placeName, vicinity: BOOKS.placeAddress, geometry: { location: toLatLng(town, point) }, types: BOOKS.types, ...changes,
+  };
+}
+
+const smallPhoto = sharp({ create: { width: 60, height: 80, channels: 3, background: "gray" } }).jpeg().toBuffer()
+  .then(jpeg => `data:image/jpeg;base64,${jpeg.toString("base64")}`);
+
+/** The user is on the store's sidewalk, one shop to the east, facing the other side. Street View shows the store's door. */
+export async function elmStreet(town = TOWN): Promise<World> {
+  return {
+    town, phone: { east: 20, north: 6 }, heading: 180, gpsAccuracyMeters: 5, destination: "Corner Books", image: await smallPhoto,
+    places: [placeAt(town, { east: 0, north: 12 })],
+    cityAnswers: true,
+    replies: {
+      destination_in_photo: storeInPhoto("no"),
+      photo_signs: signsInPhoto(),
+      store_entrance: storeInStreetView(DOOR_IN_STREET_VIEW),
+      entrance_in_photo: entranceInPhoto("no"),
+    },
+  };
+}
+
+/** What Google, the city and OpenAI were asked in the current run, and the Trials it saved. */
+interface Run { world: World; sent: string[]; rows: Record<string, any>[] }
+const runs = new WeakMap<TestContext, Run>();
+
+/** Stands in for everything outside the server until the test ends. Only once for each test: of two fakes of one method, Node leaves the first behind. */
+function imitateOthers(t: TestContext, run: Run): void {
+  setTestEnv(t, { GOOGLE_MAPS_API_KEY: "test-maps", OPENAI_API_KEY: "test-openai" });
+  t.mock.method(axios, "get", async (url: string, { params }: any) => {
+    const { town, places, cityAnswers } = run.world;
+    if (url.includes("/place/nearbysearch/")) return { data: { status: places.length ? "OK" : "ZERO_RESULTS", results: places } };
+    if (url.includes("/place/textsearch/") || url.includes("/geocode/")) return { data: { status: "ZERO_RESULTS", results: [] } };
+    if (url.includes("data.cityofnewyork.us")) {
+      if (!cityAnswers) throw new Error("Request failed with status code 503");
+      const { streets, buildings, doors } = citySquareOf(town);
+      return { data: params.$select.startsWith("street_name") ? streets : params.$select.startsWith("bin") ? buildings : doors };
+    }
+    const { key: _key, ...asked } = params;
+    run.sent.push(`${url.split("/").at(-1)} ${JSON.stringify(asked)}`);
+    if (!url.endsWith("/metadata")) return { data: Buffer.from("picture") };
+    const [lat, lng] = params.location.split(",").map(Number);
+    const near = toPoint(town, { lat, lng });
+    const camera = CAMERAS.find(({ point }) => distanceMeters(point, near) <= params.radius);
+    return { data: camera
+      ? { status: "OK", pano_id: camera.panoId, copyright: "© Google", date: "2026-05", location: toLatLng(town, camera.point) }
+      : { status: "ZERO_RESULTS" } };
+  });
+  t.mock.method(OpenAI.Chat.Completions.prototype, "create", async (request: any) => {
+    const reply = run.world.replies[request.response_format.json_schema.name as keyof World["replies"]];
+    assert.ok(reply, "only these four questions are asked");
+    run.sent.push(JSON.stringify(request.messages));
+    if (reply instanceof Error) throw reply;
+    return { choices: [{ message: { content: reply } }], usage: { total_tokens: 10 } };
+  });
+  t.mock.method(lastMetersTestLogService, "record", async (row: Record<string, any>) => {
+    run.rows.push(row);
+    return `trial-${run.rows.length}`;
+  });
+}
+
+/** Runs one request the way the app's request runs, and returns the answer, the saved Trial and everything sent to Street View and OpenAI. */
+export async function runOnElmStreet(t: TestContext, world: World, options: LastMetersRunOptions = { requestPath: "/api/last-meters" }) {
+  let run = runs.get(t);
+  if (!run) {
+    runs.set(t, run = { world, sent: [], rows: [] });
+    imitateOthers(t, run);
+  }
+  Object.assign(run, { world, sent: [], rows: [] });
+  const now = Date.now();
+  const position = toLatLng(world.town, world.phone);
+  // The plan loads next to the other steps. Loaded beforehand, the steps are always saved in the same order.
+  await loadCityPlan(position).catch(() => undefined);
+  const result = await new LastMetersService().runLastMeters({
+    ...position, destination: world.destination, deviceHeading: world.heading, gpsAccuracyMeters: world.gpsAccuracyMeters, compassAccuracyLevel: 3,
+    sensors: {
+      photoCapturedAt: now, positionTimestamp: now, headingTimestamp: now, headingReference: "true",
+      latestPosition: { ...position, accuracy: world.gpsAccuracyMeters, timestamp: now },
+      latestHeading: world.heading ?? -1, latestHeadingTimestamp: now, latestHeadingReference: "true",
+    },
+  }, world.image, options);
+  // An entrance search that nobody waits for ends here, while everything outside is still imitated.
+  await nextTurn();
+  const { rows, sent } = run;
+  assert.equal(rows.length, 1, "one run saves one Trial");
+  const body = (result.kind === "response" ? result.body : {}) as Record<string, any>;
+  const step = (name: string) => rows[0].steps.find((logged: any) => logged.name === name);
+  return { result, body, row: rows[0], step, sent };
+}

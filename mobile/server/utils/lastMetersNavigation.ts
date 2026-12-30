@@ -4,6 +4,7 @@ export { buildLastMetersTurnInstruction } from "../../src/utils/turnInstruction"
 
 export const LAST_METERS_HEADINGS = [0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5] as const;
 export const LAST_METERS_PANORAMA_FOV_DEGREES = 22.5;
+/** Farther than this from Google's own point for the place, Last Meters gives no turn. */
 export const LAST_METERS_EXACT_RADIUS_METERS = 250;
 export const LAST_METERS_DESTINATION_REFERENCE_RADIUS_METERS = 75;
 /**
@@ -14,7 +15,9 @@ export const LAST_METERS_GPS_ALLOWANCE_MAX_METERS = 100;
 export const LAST_METERS_STALE_IMAGERY_YEARS = 3;
 export const LAST_METERS_REFERENCE_MAX_AGE_YEARS = 8;
 
+/** How a Trial ended. Several are only on Trials from before pipeline 4.0.0. */
 export type LastMetersTestScenario =
+  | "test_a_photo"
   | "test_a_visible"
   | "test_a_reference"
   | "test_a_sign_text"
@@ -23,9 +26,11 @@ export type LastMetersTestScenario =
   | "heading_conflict"
   | "destination_unverified"
   | "no_panorama"
+  | "direction_unclear"
   | "question_routed";
 
 export const LAST_METERS_TEST_SCENARIOS: readonly LastMetersTestScenario[] = [
+  "test_a_photo",
   "test_a_visible",
   "test_a_reference",
   "test_a_sign_text",
@@ -34,6 +39,7 @@ export const LAST_METERS_TEST_SCENARIOS: readonly LastMetersTestScenario[] = [
   "heading_conflict",
   "destination_unverified",
   "no_panorama",
+  "direction_unclear",
   "question_routed",
 ];
 
