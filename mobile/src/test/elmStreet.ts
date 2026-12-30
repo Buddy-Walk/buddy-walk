@@ -95,8 +95,11 @@ export interface World {
   image: string;
   /** Nearby Search results; the first is the store. */
   places: object[];
+  /** The entrances that Google prefers for the store. */
+  googleEntrances: Point[] | Error;
   cityAnswers: boolean;
-  replies: Record<"destination_in_photo" | "photo_signs" | "store_entrance" | "entrance_in_photo", string | Error>;
+  /** A reply about Street View can depend on the camera that took the pictures. */
+  replies: Record<"destination_in_photo" | "photo_signs" | "store_entrance" | "entrance_in_photo", string | Error | ((panoId: string) => string)>;
 }
 
 export function placeAt(town: LatLng, point: Point, changes: object = {}): object {
@@ -113,6 +116,7 @@ export async function elmStreet(town = TOWN): Promise<World> {
   return {
     town, phone: { east: 20, north: 6 }, heading: 180, gpsAccuracyMeters: 5, destination: "Corner Books", image: await smallPhoto,
     places: [placeAt(town, { east: 0, north: 12 })],
+    googleEntrances: [],
     cityAnswers: true,
     replies: {
       destination_in_photo: storeInPhoto("no"),
@@ -130,10 +134,20 @@ const runs = new WeakMap<TestContext, Run>();
 /** Stands in for everything outside the server until the test ends. Only once for each test: of two fakes of one method, Node leaves the first behind. */
 function imitateOthers(t: TestContext, run: Run): void {
   setTestEnv(t, { GOOGLE_MAPS_API_KEY: "test-maps", OPENAI_API_KEY: "test-openai" });
-  t.mock.method(axios, "get", async (url: string, { params }: any) => {
-    const { town, places, cityAnswers } = run.world;
+  t.mock.method(axios, "get", async (url: string, { params, headers }: any) => {
+    const { town, places, googleEntrances, cityAnswers } = run.world;
     if (url.includes("/place/nearbysearch/")) return { data: { status: places.length ? "OK" : "ZERO_RESULTS", results: places } };
     if (url.includes("/place/textsearch/") || url.includes("/geocode/")) return { data: { status: "ZERO_RESULTS", results: [] } };
+    if (url.includes("places.googleapis.com")) {
+      run.sent.push(`${headers["X-Goog-FieldMask"]} of ${url.split("/").at(-1)}`);
+      if (googleEntrances instanceof Error) throw googleEntrances;
+      const listed = (point: Point, tags?: string[]) => {
+        const { lat, lng } = toLatLng(town, point);
+        return { location: { latitude: lat, longitude: lng }, tags };
+      };
+      // It also lists a door right next to the store that it does not prefer.
+      return { data: googleEntrances.length ? { entrances: [listed({ east: 1, north: 9 }), ...googleEntrances.map(point => listed(point, ["PREFERRED"]))] } : {} };
+    }
     if (url.includes("data.cityofnewyork.us")) {
       if (!cityAnswers) throw new Error("Request failed with status code 503");
       const { streets, buildings, doors } = citySquareOf(town);
@@ -141,7 +155,7 @@ function imitateOthers(t: TestContext, run: Run): void {
     }
     const { key: _key, ...asked } = params;
     run.sent.push(`${url.split("/").at(-1)} ${JSON.stringify(asked)}`);
-    if (!url.endsWith("/metadata")) return { data: Buffer.from("picture") };
+    if (!url.endsWith("/metadata")) return { data: Buffer.from(params.pano) };
     const [lat, lng] = params.location.split(",").map(Number);
     const near = toPoint(town, { lat, lng });
     const camera = CAMERAS.find(({ point }) => distanceMeters(point, near) <= params.radius);
@@ -154,7 +168,9 @@ function imitateOthers(t: TestContext, run: Run): void {
     assert.ok(reply, "only these four questions are asked");
     run.sent.push(JSON.stringify(request.messages));
     if (reply instanceof Error) throw reply;
-    return { choices: [{ message: { content: reply } }], usage: { total_tokens: 10 } };
+    const [picture] = request.messages.at(-1).content.filter((part: any) => part.type === "image_url");
+    const content = typeof reply === "string" ? reply : reply(Buffer.from(picture.image_url.url.split(",")[1], "base64").toString());
+    return { choices: [{ message: { content } }], usage: { total_tokens: 10 } };
   });
   t.mock.method(lastMetersTestLogService, "record", async (row: Record<string, any>) => {
     run.rows.push(row);

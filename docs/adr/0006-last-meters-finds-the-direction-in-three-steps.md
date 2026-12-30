@@ -3,6 +3,7 @@
 1. **The photo.** A vision model says whether the user's photo shows the Verified destination, and on which side.
    It also reads the signs and door numbers in the photo.
 2. **Street View.** A Street View camera in front of the destination shows its entrance.
+   When none of them shows the destination, one looks at the entrance that Google Places lists for it.
    A vision model then compares that picture with the user's photo.
    Many doors carry no name that can be read, and this is the only way to tell whose they are.
 3. **The compass.** The turn is the direction from the user to the entrance, minus the compass reading at the photo.
@@ -48,11 +49,19 @@ This costs little: answered as if Street View never showed the store, the 50 Tri
 The door number on the street plan then takes its place.
 But an answer only says "the entrance" when a picture shows the door. Otherwise it says "the front", and that the door was not seen.
 
+The entrance that Google Places lists helps where no picture of the address shows the destination.
+It has a preferred one for 39 of the 44 stores in these Trials, which are the 40 in New York City and 4 in New Jersey.
+But at 6 of the 35 that could be checked it is the wrong door, so it only says where to look: the destination must be seen there.
+11 stores need that look, and at 5 of them, 3 in New Jersey, the pictures show the door.
+At the other 6 Google lists no entrance or the wrong one, or its picture is older than the store.
+What the model makes of these pictures has not been tested yet.
+
 Retries from the Team console run the same steps.
 A retry with the original's panorama is no longer possible, because no panorama around the user is used.
 
 The street plan comes from New York City's open data, asked for in fixed squares about 2 km wide, so the city never learns where the user is.
-Outside New York City only the photo can give a direction.
+Outside New York City a direction needs a photo that shows the destination, or a picture of it at the entrance that Google lists.
+Without the plan nobody knows whether a street lies in between, so such an answer always tells the user to check for one.
 
 ## Considered Options
 
@@ -69,6 +78,10 @@ Outside New York City only the photo can give a direction.
   Rejected: the reason is mostly the GPS or the map, and those stay the same.
 - **Use Google's own point for the store when no entrance is found.**
   Rejected: replayed on past Trials, it gave wrong turns.
+- **Take the entrance that Google lists without looking at it.**
+  Rejected: in place of the search in Street View it gave 28 correct directions instead of 32 on the 50 Trials that can be scored.
+- **Also look at Google's entrance when Street View shows only the destination's sign.**
+  Rejected: 16 more stores would need another look, and it adds a picture of the door at one of them, where the door is taped off.
 - **Check the photo's answer against the compass or the map.**
   Rejected: in 3 of the 28 Trials the map alone would have given a wrong turn, and the photo had it right.
 - **Let the server work out how far the phone has turned.**

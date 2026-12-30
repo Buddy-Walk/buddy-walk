@@ -2,17 +2,20 @@ import type OpenAI from "openai";
 import {
   bearing, canSee, distanceMeters, doorAt, look, nearestOnLine, step, toPoint, turnBetween, type CityPlan, type DoorPoint, type LatLng, type Point,
 } from "../utils/cityPlan";
+import { preferredEntrances } from "./googleMaps";
 import { identifiesPlace, type PhotoSearchPlace } from "./lastMetersPhotoSearch";
 import {
   degreesInView, findCameras, PICTURES, streetContent, takePictures, THIRDS, viewOf, wallsAt, type StreetCamera, type StreetView,
 } from "./lastMetersStreetView";
 import type { LastMetersTrial } from "./lastMetersTrial";
+import type { VerifiedNearbyDestination } from "./verifiedDestination";
 import { askAboutPictures, pictureQuestion } from "./lastMetersVision";
 
 // Step 2: where the store's own entrance is. The city plan gives the wall that
 // carries its door number. A Street View camera in front of that wall shows
-// which door in it is the store's. The user's position plays no part, so a bad
-// GPS fix cannot spoil it.
+// which door in it is the store's. When none of them shows the store, a camera
+// looks at the entrance that Google lists for it. The user's position plays no
+// part, so a bad GPS fix cannot spoil it.
 
 export interface Entrance {
   /** The best guess. */
@@ -37,6 +40,8 @@ const NEXT_CAMERA_METERS = 18;
 const MOST_OTHER_STREETS = 2;
 const STREET_REACH_METERS = 35;
 const FARTHEST_ENTRANCE_METERS = 45;
+/** How far around Google's entrance its camera is looked for. */
+const AROUND_ENTRANCE_METERS = [10, 20];
 /** The pictures are turned by up to this much, a different amount for each store, so that the middle is not always the right answer. */
 const MOST_TURN_DEGREES = 20;
 /**
@@ -177,9 +182,17 @@ export function readEntranceReply(reply: string, place: Pick<PhotoSearchPlace, "
 
 /** Where the line from the camera meets a wall, the store's own when the picture's third holds any of it. */
 export function entranceOnPlan(plan: CityPlan, door: DoorPoint, view: StreetView, sighting: EntranceSighting): Entrance | undefined {
-  const walls = wallsAt(plan, view, sighting.degrees, FARTHEST_CAMERA_METERS + 10).filter(({ outside }) => distanceMeters(outside, door.point) <= FARTHEST_ENTRANCE_METERS);
+  const meets = plan.outlines.length ? wallsAt(plan, view, sighting.degrees, FARTHEST_CAMERA_METERS + 10) : [wallThroughDoor(door, view, sighting.degrees)];
+  const walls = meets.filter(({ outside }) => distanceMeters(outside, door.point) <= FARTHEST_ENTRANCE_METERS);
   const wall = walls.find(({ inside }) => plan.isInBuilding(inside, door.building)) ?? walls[0];
   return wall && entranceAt(plan, door, wall.outside, sighting.door ? "street_view_door" : "street_view_sign");
+}
+
+/** The same without the city's plan: the wall then runs through the door's point, straight across the view. */
+function wallThroughDoor(door: DoorPoint, { camera, heading }: StreetView, degrees: number): { outside: Point; inside: Point } {
+  const off = turnBetween(bearing(camera.point, door.point), heading + degrees);
+  const point = step(camera.point, heading + degrees, distanceMeters(camera.point, door.point) / Math.cos((off * Math.PI) / 180));
+  return { outside: point, inside: point };
 }
 
 /** The best guess, spots around it, and the rest of the wall, nearer parts more than farther ones. */
@@ -206,25 +219,81 @@ function doorNearPin(plan: CityPlan, pin: Point): DoorPoint | undefined {
 const turnFor = (name: string) =>
   ([...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 9973, 7) % (2 * MOST_TURN_DEGREES + 1)) - MOST_TURN_DEGREES;
 
+type EntrancePlace = Pick<VerifiedNearbyDestination, "placeId" | "placeName" | "placeAddress">;
+type StepLog = Pick<LastMetersTrial, "step">;
+
+/** Asks whether a camera shows the store, and works out where its door or sign is. */
+async function lookForStore(trial: StepLog, plan: CityPlan, place: EntrancePlace, door: DoorPoint, view: StreetView): Promise<Entrance | undefined> {
+  const sighting = await askAboutPictures(trial, { name: "store_entrance", ...viewOf(view) },
+    async () => entranceRequest(await takePictures(view), place), reply => readEntranceReply(reply, place));
+  const entrance = sighting && entranceOnPlan(plan, door, view, sighting);
+  return entrance && { ...entrance, camera: view.camera };
+}
+
+/** The entrance that Google lists for the store: of several, the one nearest to where the address is. */
+async function googleEntrance(trial: StepLog, plan: CityPlan, { placeId }: EntrancePlace, address: Point): Promise<Point | undefined> {
+  const startedAt = Date.now();
+  let entrances: Point[] = [];
+  let error: string | undefined;
+  try {
+    entrances = (await preferredEntrances(placeId)).map(entrance => toPoint(plan.middle, entrance));
+    if (!entrances.length) error = "Google lists no entrance for this place.";
+  } catch (caught) {
+    error = caught instanceof Error ? caught.message : "Google's entrances could not be loaded.";
+  }
+  const [nearest] = entrances.sort((a, b) => distanceMeters(a, address) - distanceMeters(b, address));
+  trial.step({
+    name: "google_entrance",
+    prompt: "The entrance that Google lists for the place. It is only asked for when no camera in front of the address shows the place.",
+    response: nearest ? `${entrances.length} listed, the nearest ${Math.round(distanceMeters(nearest, address))} meters from the address` : "",
+    model: "google-places", success: nearest !== undefined, error, durationMs: Date.now() - startedAt,
+  });
+  return nearest;
+}
+
+/** The view of a point from the nearest camera, because that one is most nearly straight in front of it. Much older pictures count as farther away. */
+export function viewOfPoint(plan: CityPlan, point: Point, cameras: readonly StreetCamera[], offset: number): StreetView | undefined {
+  const [best] = cameras.map(camera => ({ camera, meters: distanceMeters(camera.point, point) }))
+    .filter(({ camera, meters }) => meters >= CLOSEST_CAMERA_METERS && meters <= FARTHEST_CAMERA_METERS && canSee(plan, camera.point, point))
+    .map(({ camera, meters }) => ({ camera, cost: meters / BEST_CAMERA_METERS + camera.ageYears / 5 }))
+    .sort((a, b) => a.cost - b.cost);
+  return best && { camera: best.camera, heading: (bearing(best.camera.point, point) + offset + 360) % 360 };
+}
+
 /**
- * Looks for the store's own entrance in Street View. Without a picture that
- * shows it, it is the city's point for the door number. When the city does not
+ * One look at the entrance that Google lists. On past Trials it was the wrong
+ * door at 6 stores out of 35, so it only says where to look: without a picture
+ * that shows the store there, it does not count.
+ */
+async function lookAtGoogleEntrance(trial: StepLog, plan: CityPlan, place: EntrancePlace, address: Point, stop: AbortSignal): Promise<Entrance | undefined> {
+  const point = await googleEntrance(trial, plan, place, address);
+  if (!point || stop.aborted) return undefined;
+  const around = AROUND_ENTRANCE_METERS.flatMap(meters => Array.from({ length: 8 }, (_, i) => step(point, i * 45, meters)));
+  const view = viewOfPoint(plan, point, await findCameras(plan, [point, ...around]), turnFor(place.placeName));
+  return view && lookForStore(trial, plan, place, { number: "", street: "", building: doorNearPin(plan, point)?.building ?? "", point }, view);
+}
+
+/**
+ * Looks for the store's own entrance in Street View: in front of its address
+ * first, then where Google lists an entrance. Without a picture that shows the
+ * store, it is the city's point for the door number. When the city does not
  * list the address either, there is no entrance: Google's own point alone gave
  * wrong turns on past Trials. `stop` ends the search once nobody needs it.
  */
 export async function findStoreEntrance(
-  trial: Pick<LastMetersTrial, "step">, plan: CityPlan, place: Pick<PhotoSearchPlace, "placeName" | "placeAddress">, pin: LatLng, stop: AbortSignal,
+  trial: StepLog, plan: CityPlan, place: EntrancePlace, pin: LatLng, stop: AbortSignal,
 ): Promise<Entrance | undefined> {
+  const pinPoint = toPoint(plan.middle, pin);
   const listed = doorAt(plan, place.placeAddress);
-  const door = listed ?? doorNearPin(plan, toPoint(plan.middle, pin));
-  if (!door) return undefined;
-  const views = entranceViews(plan, door, await findCameras(plan, cameraSearchPoints(plan, door)), turnFor(place.placeName));
-  for (const view of views) {
-    if (stop.aborted) break;
-    const sighting = await askAboutPictures(trial, { name: "store_entrance", ...viewOf(view) },
-      async () => entranceRequest(await takePictures(view), place), reply => readEntranceReply(reply, place));
-    const entrance = sighting && entranceOnPlan(plan, door, view, sighting);
-    if (entrance) return { ...entrance, camera: view.camera };
+  const door = listed ?? doorNearPin(plan, pinPoint);
+  if (door) {
+    const cameras = await findCameras(plan, cameraSearchPoints(plan, door));
+    for (const view of entranceViews(plan, door, cameras, turnFor(place.placeName))) {
+      if (stop.aborted) break;
+      const entrance = await lookForStore(trial, plan, place, door, view);
+      if (entrance) return entrance;
+    }
   }
-  return listed && entranceAt(plan, listed, listed.point, "door_number");
+  const listedByGoogle = stop.aborted ? undefined : await lookAtGoogleEntrance(trial, plan, place, door?.point ?? pinPoint, stop);
+  return listedByGoogle ?? (listed && entranceAt(plan, listed, listed.point, "door_number"));
 }

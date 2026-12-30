@@ -135,7 +135,7 @@ export class LastMetersService {
   }
 }
 
-/** The city's street plan around the user. Without it only the photo can give a direction. */
+/** The city's street plan around the user. Without it a direction needs the photo, or a picture of the store at the entrance that Google lists. */
 async function loadPlan(trial: LastMetersTrial, position: LatLng): Promise<CityPlan> {
   const startedAt = Date.now();
   let plan = emptyCityPlan(position);

@@ -15,6 +15,7 @@ Why it works this way: [ADR 0006](../../docs/adr/0006-last-meters-finds-the-dire
 | Compass | Phone heading sensor | Which way the photo looks. It is taken as it is. |
 | Destination name | User text | Finding the nearby Google Place |
 | Street View pictures | Google | The entrance, and whether the photo shows that same entrance |
+| The entrance listed for the destination | Google Places | Where to look when no picture of the address shows the destination |
 | Streets, building outlines, door numbers | New York City open data | Walls between things, and the destination's door number |
 
 ## Before the three steps
@@ -31,7 +32,8 @@ The photo is sent to the vision model whole and in five overlapping parts, becau
 
 ## Step 2: Street View and the city's street plan
 
-- **The entrance.** Cameras are looked for in front of the wall that carries the destination's door number, not around the traveler. Each camera gives three pictures side by side, and the model says in which third of which picture the door or the sign is. The line from the camera through that third meets the wall at the entrance. Without a picture that shows it, the entrance is the city's point for the door number. Without either there is no entrance, and no turn.
+- **The entrance.** Cameras are looked for in front of the wall that carries the destination's door number, not around the traveler. Each camera gives three pictures side by side, and the model says in which third of which picture the door or the sign is. The line from the camera through that third meets the wall at the entrance.
+- **The entrance that Google lists.** When none of these pictures shows the destination's door or sign, Google Places is asked for the entrance it prefers, and the nearest camera takes three pictures of it. That entrance only counts when they show the destination, because Google's point can be another door. Otherwise the entrance is the city's point for the door number. Without that either there is no entrance, and no turn.
 - **Is that entrance in the photo?** Many doors carry no name that can be read. So the camera that found the door or the sign looks at it once more, with one picture of the whole front and one from closer, and the model compares both with the photo. Only a clear yes counts. Then the side in the photo is the turn, and the run ends. An entrance that is only the city's point for the door number is not compared, because the door in front of that point can be the neighbour's.
 - **The traveler's location.** Every spot around the GPS position gets a weight. Spots inside buildings and on the road get little. A door number in the photo that is on the plan raises the spots from which it would lie on that side of the photo.
 
@@ -52,10 +54,10 @@ The answer adds a limit for the distance ("within about 50 feet") and "Check for
 | No entrance found | "I can't tell which way", because its entrance is not on the map |
 | The spots give different turns | "I can't tell which way", with the limit for the distance and the address |
 
-No answer asks for another photo. The city's street plan covers New York City only, so elsewhere only the photo can give a direction. The same holds when the city's server does not answer.
+No answer asks for another photo. The city's street plan covers New York City only. Elsewhere, and when the city's server does not answer, a direction needs a photo that shows the destination, or a picture of it at the entrance that Google lists. Streets are then unknown, so the answer always says "Check for a street in between".
 
 ## Evaluation data
 
-Every Trial saves the user photo, the place, the sensor readings, each step with its prompt and reply, and the answer. The steps that find the direction are `city_plan`, `destination_in_photo`, `photo_signs`, `store_entrance`, `entrance_in_photo`, `user_location` and `turn`. Street View pictures are not saved: the step keeps the camera's ID and a link that opens the same view in Google Maps.
+Every Trial saves the user photo, the place, the sensor readings, each step with its prompt and reply, and the answer. The steps that find the direction are `city_plan`, `destination_in_photo`, `photo_signs`, `store_entrance`, `google_entrance`, `entrance_in_photo`, `user_location` and `turn`. Street View pictures are not saved: the step keeps the camera's ID and a link that opens the same view in Google Maps.
 
 The model can still read a picture wrongly, and Street View and the city's data can be out of date. No answer says that a path is clear or that a street is safe to cross.

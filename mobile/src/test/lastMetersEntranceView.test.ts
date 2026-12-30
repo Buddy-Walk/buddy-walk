@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameraSearchPoints, entranceAt, entranceOnPlan, entranceViews, readEntranceReply } from "../../server/services/lastMetersEntranceView";
+import {
+  cameraSearchPoints, entranceAt, entranceOnPlan, entranceViews, readEntranceReply, viewOfPoint,
+} from "../../server/services/lastMetersEntranceView";
 import { decideTurn, logTurn } from "../../server/services/lastMetersTurn";
-import { bearing, doorAt, turnBetween } from "../../server/utils/cityPlan";
-import { BOOKS, BOOKS_DOOR, CAMERAS, DOOR_IN_STREET_VIEW, IN_FRONT, PLAN, storeInStreetView } from "./elmStreet";
+import { bearing, doorAt, emptyCityPlan, turnBetween } from "../../server/utils/cityPlan";
+import { BOOKS, BOOKS_DOOR, CAMERAS, DOOR_IN_STREET_VIEW, IN_FRONT, PLAN, storeInStreetView, TOWN } from "./elmStreet";
 
 const LAST_SHOP = doorAt(PLAN, "112 Elm St")!;
 
@@ -43,6 +45,32 @@ test("the door is put where the camera's line meets the wall", () => {
   assert.equal(entrance.source, "street_view_door");
   assert.ok(entrance.point.east > 3 && entrance.point.east < 8 && Math.abs(entrance.point.north - 9) < 1.5, JSON.stringify(entrance.point));
   assert.equal(entranceOnPlan(PLAN, BOOKS_DOOR, { ...view, heading: 90 }, { degrees: 0, door: true }), undefined, "along the street there is no wall");
+});
+
+test("the entrance that Google lists is looked at by the nearest camera that can see it", () => {
+  const door = { east: 0, north: 9 };
+  const from = (...cameras: Parameters<typeof viewOfPoint>[2]) => viewOfPoint(PLAN, door, cameras, 0)?.camera.panoId;
+  const [front, beside, old, behind, near] = [
+    { panoId: "front", point: { east: 1, north: 0 }, ageYears: 1 }, { panoId: "beside", point: { east: 12, north: 0 }, ageYears: 1 },
+    { panoId: "old", point: { east: 0, north: 0 }, ageYears: 12 }, { panoId: "behind", point: { east: 0, north: 30 }, ageYears: 1 },
+    { panoId: "near", point: { east: 0, north: 6 }, ageYears: 1 },
+  ];
+  assert.equal(from(beside, front), "front");
+  assert.equal(from(old, beside), "beside", "a new picture from a little farther is better than an old one");
+  assert.equal(from(behind, near), undefined, "a building in between, and too close to see a front");
+  assert.ok(Math.abs(turnBetween(viewOfPoint(PLAN, door, [front], 15)!.heading, 15 - 6.3)) < 0.5, "turned by 15 degrees");
+});
+
+test("without the city's plan, the wall runs through the entrance that Google lists", () => {
+  const door = { number: "", street: "", building: "", point: { east: 0, north: 9 } };
+  const plan = emptyCityPlan(TOWN);
+  const view = viewOfPoint(plan, door.point, [CAMERAS[4]], 0)!;
+  const at = (degrees: number) => entranceOnPlan(plan, door, view, { degrees, door: true })!;
+  assert.ok(Math.abs(at(0).point.east) < 0.1 && Math.abs(at(0).point.north - 9) < 0.1);
+  assert.ok(Math.abs(at(30).point.east - 9 * Math.tan(Math.PI / 6)) < 0.1 && Math.abs(at(30).point.north - 9) < 0.1, "to the right along the wall");
+  assert.equal(at(0).spots.length, 5, "no other parts of a wall are known");
+  // A street in between is then unknown, not absent.
+  assert.equal(decideTurn(plan, [{ point: { east: 25, north: 6 }, weight: 1 }], at(0), 200).acrossStreet, null);
 });
 
 test("a line just past the last wall still means that wall", () => {

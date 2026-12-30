@@ -11,7 +11,7 @@ Every place a run can end is visible in `runLastMeters`.
 1. **Question or place** — whether this input is Last Meters or a Question (`lastMetersInputClassification.ts`).
 2. **Verified destination** — `verifyDestination` and `findMapPoint` in `lastMetersDestination.ts`, including the nearby-branch check.
 3. **The photo** — is the destination in it, and on which side (`lastMetersPhotoSearch.ts`)? Which signs does it show (`lastMetersSigns.ts`)? When it shows the destination, the run ends here with a direction.
-4. **Street View** — the destination's entrance (`lastMetersEntranceView.ts`), and whether the photo shows that same entrance (`lastMetersPhotoComparison.ts`). When it does, the run ends here with a direction. Otherwise the spots where the user may stand (`lastMetersUserPosition.ts`): from GPS, the walls on the city's street plan (`cityPlan.ts`), and the door numbers in the photo.
+4. **Street View** — the destination's entrance (`lastMetersEntranceView.ts`), first in front of the address and then where Google Places lists it, and whether the photo shows that same entrance (`lastMetersPhotoComparison.ts`). When it does, the run ends here with a direction. Otherwise the spots where the user may stand (`lastMetersUserPosition.ts`): from GPS, the walls on the city's street plan (`cityPlan.ts`), and the door numbers in the photo.
 5. **The compass** — the turn, when at least 8 of 10 spots give the same one (`lastMetersTurn.ts`).
 6. **The words** — `lastMetersGuidance.ts`: one plain direction, or "I can't tell which way" with the address.
 

@@ -47,6 +47,7 @@ function threeStepModules(trial: Trial): TrialModules {
   const comparison = findStep(steps, "entrance_in_photo");
   const userLocation = findStep(steps, "user_location");
   const entranceSearches = steps.filter((step) => step.name === "store_entrance");
+  const googleEntrance = findStep(steps, "google_entrance");
   const turn = findStep(steps, "turn");
   const answer = (step: TrialStep | undefined) => step?.response || step?.error || MISSING;
   const found = (step: TrialStep | undefined) =>
@@ -85,8 +86,11 @@ function threeStepModules(trial: Trial): TrialModules {
       status: photoSearch?.success ? "na" : statusOf(entranceSearches.at(-1)),
       durationMs: timings.destinationMatch,
       title: "Module C · Store Entrance in Street View",
-      metrics: [["Entrance", found(entranceSearches.at(-1))]],
-      raw: entranceSearches,
+      metrics: [
+        ["Entrance", found(entranceSearches.at(-1))],
+        ["Entrance listed by Google", googleEntrance ? answer(googleEntrance) : "Not asked for"],
+      ],
+      raw: steps.filter((step) => step === googleEntrance || entranceSearches.includes(step)),
     },
     moduleD: {
       status: statusOf(turn),

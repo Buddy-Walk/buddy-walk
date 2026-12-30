@@ -79,6 +79,16 @@ const exits: { name: string; town?: World["town"]; arrange: (world: World) => vo
     arrange: world => { world.cityAnswers = false; },
   },
   {
+    // The user is across the road. Nothing says so, and the answer has to tell them to check.
+    name: "turn without the city's street plan, to the entrance that Google lists",
+    town: TOWN_WITHOUT_PLAN,
+    arrange: world => {
+      world.cityAnswers = false;
+      world.phone = { east: 30, north: -7 };
+      world.googleEntrances = [{ east: 0, north: 9 }];
+    },
+  },
+  {
     // Right in front of the door, a few steps left or right change the turn completely.
     name: "no turn when the spots the user may stand on disagree",
     arrange: world => { world.phone = { east: 2, north: 6 }; world.gpsAccuracyMeters = 15; },

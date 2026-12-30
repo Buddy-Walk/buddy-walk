@@ -14,7 +14,7 @@ type Place = Pick<VerifiedNearbyDestination, "placeName" | "placeAddress">;
 
 const ACCESS_NOTE = "Entrance accessibility has not been verified.";
 const CHECK_FOR_STREET = "Check for a street in between.";
-/** From this part of the spots on, a street in between is worth a word. */
+/** From this part of the spots on, a street in between is worth a word. So is not knowing. */
 const STREET_SHARE = 0.2;
 /** Why there is no turn, when it is not because the spots give different ones. */
 const NO_TURN = {
@@ -63,8 +63,8 @@ export function answerTurn(
     what: `The ${doorSeen ? "entrance" : "front"} of ${placeName}`,
     notes: notes(
       !doorSeen && "I can't see its door in Street View.",
-      within(turn), turn.acrossStreet >= STREET_SHARE && CHECK_FOR_STREET,
-      closedNotice, ACCESS_NOTE, "Source: Google Maps, Street View and New York City's street plan."),
+      within(turn), (turn.acrossStreet ?? 1) >= STREET_SHARE && CHECK_FOR_STREET,
+      closedNotice, ACCESS_NOTE, `Source: Google Maps${turn.acrossStreet === null ? " and Street View" : ", Street View and New York City's street plan"}.`),
   }, heading);
 }
 

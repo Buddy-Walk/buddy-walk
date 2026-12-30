@@ -22,8 +22,8 @@ export interface Turn {
    * is not known: on past Trials every distance taken from the GPS was wrong.
    */
   withinMeters: number;
-  /** The part of the spots with a street between them and the entrance. */
-  acrossStreet: number;
+  /** The part of the spots with a street between them and the entrance. Null when there is no street plan to tell. */
+  acrossStreet: number | null;
 }
 
 /** `heading` is the compass when the photo was taken. */
@@ -53,7 +53,7 @@ export function decideTurn(plan: CityPlan, spots: readonly Spot[], entrance: Ent
   distances.sort((a, b) => a.meters - b.meters);
   let passed = 0;
   const withinMeters = distances.find(({ weight }) => (passed += weight) >= MOST_SPOTS)?.meters ?? 0;
-  return { degrees: agree >= MOST_SPOTS ? degrees : null, agree, withinMeters, acrossStreet };
+  return { degrees: agree >= MOST_SPOTS ? degrees : null, agree, withinMeters, acrossStreet: plan.streets.length ? acrossStreet : null };
 }
 
 /** Logs the turn, so that a reviewer sees why there was one or not. */
@@ -65,7 +65,7 @@ export function logTurn(trial: Pick<LastMetersTrial, "step">, { degrees, agree, 
     prompt: "The direction from the user to the entrance, minus the compass. A turn is only given when at least 8 of 10 spots the user may stand on agree.",
     response: `${degrees === null ? "NO_TURN" : `TURN: ${degrees} degrees`} (${outOfTen(agree)} spots agree). ` +
       `Within ${Math.round(withinMeters)} meters. ` +
-      `Street in between: ${outOfTen(acrossStreet)}. Entrance from: ${entrance.source}.`,
+      `Street in between: ${acrossStreet === null ? "unknown" : outOfTen(acrossStreet)}. Entrance from: ${entrance.source}.`,
     model: "calculation",
     success: degrees !== null,
     ...(degrees === null && { error: "The spots the user may stand on give different turns." }),

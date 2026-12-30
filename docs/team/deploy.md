@@ -28,7 +28,7 @@ Do not re-sync the Blueprint on the old personal repo. That would point the serv
 Set in the dashboard, not in git:
 
 - `OPENAI_API_KEY`
-- `GOOGLE_MAPS_API_KEY`
+- `GOOGLE_MAPS_API_KEY`. Its Google project also needs "Places API (New)". Without it, Last Meters skips the entrance that Google lists, and the Trial's `google_entrance` step says why.
 - `AZURE_SUBSCRIPTION_KEY` / `AZURE_REGION`
 - `MTA_API_KEY` (optional)
 - `ADMIN_TOKEN` (Render can generate this)

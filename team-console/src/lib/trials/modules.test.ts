@@ -248,7 +248,10 @@ describe("buildModules", () => {
         "entrance_in_photo",
         "user_location",
       ]);
-      expect(modules.moduleC.metrics).toEqual([["Entrance", "Found"]]);
+      expect(modules.moduleC.metrics).toEqual([
+        ["Entrance", "Found"],
+        ["Entrance listed by Google", "Not asked for"],
+      ]);
       expect(modules.moduleC.raw).toHaveLength(2);
       expect(modules.moduleD.metrics).toEqual([
         ["GPS Accuracy", "8 m"],
@@ -297,6 +300,39 @@ describe("buildModules", () => {
         moduleE: "pass",
       });
       expect(modules.moduleB.metrics[1]).toEqual(["Same entrance in Street View", "Found"]);
+    });
+
+    it("shows the entrance that Google lists when the address did not show the store", () => {
+      const listed = { response: "1 listed, the nearest 20 meters from the address" };
+      const moduleC = (...steps: ReturnType<typeof step>[]) =>
+        threeSteps({
+          steps: [
+            step("destination_in_photo", { success: false }),
+            step("store_entrance", { success: false, error: "Not here." }),
+            ...steps,
+          ],
+        }).moduleC;
+
+      const seen = moduleC(step("google_entrance", listed), step("store_entrance"));
+      expect(seen.status).toBe("pass");
+      expect(seen.metrics).toEqual([
+        ["Entrance", "Found"],
+        ["Entrance listed by Google", "1 listed, the nearest 20 meters from the address"],
+      ]);
+      expect(seen.raw.map((s) => s.name)).toEqual([
+        "store_entrance",
+        "google_entrance",
+        "store_entrance",
+      ]);
+
+      const none = moduleC(
+        step("google_entrance", { success: false, response: "", error: "None listed." }),
+      );
+      expect(none.status).toBe("fail");
+      expect(none.metrics).toEqual([
+        ["Entrance", "Not here."],
+        ["Entrance listed by Google", "None listed."],
+      ]);
     });
 
     it("shows which steps gave no direction", () => {

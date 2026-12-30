@@ -4,7 +4,9 @@ import axios from "axios";
 import { LastMetersService } from "../../server/services/lastMetersService";
 import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
 import type { LastMetersModule } from "../utils/lastMetersProgress";
-import { BOOKS, DOOR_IN_STREET_VIEW, elmStreet, entranceInPhoto, placeAt, runOnElmStreet, signsInPhoto, storeInPhoto, storeInStreetView } from "./elmStreet";
+import {
+  BOOKS, DOOR_IN_STREET_VIEW, elmStreet, entranceInPhoto, placeAt, runOnElmStreet, signsInPhoto, storeInPhoto, storeInStreetView, type World,
+} from "./elmStreet";
 
 // Whole Last Meters runs on Elm Street. lastMetersExits.test.ts has one run for
 // every way a run can end; these check what the three steps do together.
@@ -102,6 +104,44 @@ test("another store's door in Street View is not taken for the entrance", async 
   const { step } = await runOnElmStreet(t, world);
   assert.match(step("turn").response, /Entrance from: door_number\.$/);
   assert.equal(step("entrance_in_photo"), undefined, "nor is the photo compared with it");
+});
+
+test("the entrance that Google lists counts when Street View shows the store there", async t => {
+  // The store's door is 45 m east of its address. No camera in front of the address shows it.
+  const doorSeenFrom = (camera: string) => (panoId: string) => storeInStreetView(panoId === camera ? DOOR_IN_STREET_VIEW : {});
+  const run = async (googleEntrances: World["googleEntrances"], store_entrance: World["replies"]["store_entrance"]) => {
+    const world = await elmStreet();
+    const { body, step, row } = await runOnElmStreet(t, { ...world, googleEntrances, replies: { ...world.replies, store_entrance } });
+    const looks = row.steps.filter(({ name }: { name: string }) => name === "store_entrance").map(({ panoId }: { panoId: string }) => panoId);
+    return { guidance: body.entranceGuidance, asked: step("google_entrance"), from: /Entrance from: (\w+)\.$/.exec(step("turn").response)?.[1], looks };
+  };
+  const listed = [{ east: -58, north: 9 }, { east: 45, north: 9 }];
+  const seen = await run(listed, doorSeenFrom("camera45"));
+  assert.deepEqual([seen.asked.success, seen.asked.response], [true, "2 listed, the nearest 45 meters from the address"]);
+  assert.equal(seen.looks.at(-1), "camera45");
+  // The user faces south between the two: the address is to the right, the door to the left.
+  assert.ok(Math.abs(seen.guidance.degrees + 97) < 15, `got ${seen.guidance.degrees}`);
+  assert.deepEqual([seen.from, seen.guidance.what], ["street_view_door", "The entrance of Corner Books"]);
+
+  // Otherwise everything stays as it is without Google.
+  const alone = await run([], storeInStreetView());
+  assert.deepEqual([alone.from, alone.asked.error], ["door_number", "Google lists no entrance for this place."]);
+  assert.ok(alone.guidance.degrees > 70);
+  const notSeen = await run(listed, storeInStreetView());
+  assert.deepEqual([notSeen.guidance, notSeen.from, notSeen.looks.length], [alone.guidance, "door_number", alone.looks.length + 1]);
+  const refused = await run(new Error("Request failed with status code 403"), storeInStreetView());
+  assert.deepEqual([refused.guidance, refused.from, refused.asked.error], [alone.guidance, "door_number", "Request failed with status code 403"]);
+});
+
+test("Google is only asked for an entrance when no camera in front of the address shows the store", async t => {
+  const asked = async (shown: Record<string, string>) => {
+    const world = await elmStreet();
+    world.replies.store_entrance = storeInStreetView(shown);
+    return (await runOnElmStreet(t, world)).sent.filter(line => line.startsWith("entrances"));
+  };
+  assert.deepEqual(await asked(DOOR_IN_STREET_VIEW), []);
+  assert.deepEqual(await asked({ ...DOOR_IN_STREET_VIEW, points_to: "sign" }), []);
+  assert.deepEqual(await asked({}), ["entrances of books"]);
 });
 
 test("an answer only speaks of the entrance when a picture shows the door", async t => {
