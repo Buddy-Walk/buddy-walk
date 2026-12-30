@@ -15,6 +15,7 @@ COPY server ./server
 # Shared client utils imported by the server
 COPY src/utils/trainLine.ts ./src/utils/trainLine.ts
 COPY src/utils/lastMetersInput.ts ./src/utils/lastMetersInput.ts
+COPY src/utils/lastMetersSensors.ts ./src/utils/lastMetersSensors.ts
 COPY src/utils/lastMetersSafety.ts ./src/utils/lastMetersSafety.ts
 COPY src/utils/mobileLastMetersGuidance.ts ./src/utils/mobileLastMetersGuidance.ts
 COPY src/utils/entranceGuidance.ts ./src/utils/entranceGuidance.ts

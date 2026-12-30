@@ -11,7 +11,7 @@ import {
   upgradeReplayInput,
   type ReplayUpgrade,
 } from "../../server/utils/lastMetersReplay";
-import type { LastMetersSensors } from "../../src/utils/lastMetersSafety";
+import type { LastMetersSensors } from "../../src/utils/lastMetersSensors";
 
 const PHOTO = "data:image/jpeg;base64,BBBBBB";
 const RECEIVED_AT = 1_800_000_000_000;

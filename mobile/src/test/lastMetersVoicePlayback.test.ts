@@ -5,10 +5,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { getSafetyGateVoicePrompt } from '../utils/safetyGateVoicePrompt';
 import { parseLastMetersInput } from '../utils/lastMetersInput';
-import { RECAPTURE_MESSAGE, validPoint } from '../utils/lastMetersSafety';
-import { mobileResponseSensorReasons } from '../utils/mobileLastMetersGuidance';
+import { turnedSincePhoto, validPoint } from '../utils/lastMetersSensors';
+import { entranceGuidanceText, type EntranceGuidance } from '../utils/entranceGuidance';
 import type { LastMetersModule, LastMetersProgressEvent } from '../utils/lastMetersProgress';
 import { LAST_METERS_VOICE_PROMPTS, LAST_METERS_STATUS, getLastMetersVoicePriority, getLastMetersVoiceText } from '../utils/lastMetersVoicePrompts';
 
@@ -70,11 +69,8 @@ function load(node: ts.Node, context: vm.Context): (...args: any[]) => any {
 
 interface Reply {
   output: string;
-  safetyReasons?: string[];
   warning?: string;
-  guidanceKind?: 'withheld';
-  targetHeading?: number;
-  currentHeading?: number;
+  entranceGuidance?: EntranceGuidance;
 }
 
 function screen(reply: Reply) {
@@ -96,9 +92,8 @@ function screen(reply: Reply) {
     },
     AbortController, Error, console: { error: () => {} },
     getLastMetersVoicePriority, getLastMetersVoiceText, LAST_METERS_STATUS,
-    parseLastMetersInput, validPoint, mobileResponseSensorReasons,
+    parseLastMetersInput, validPoint, entranceGuidanceText, turnedSincePhoto,
     aiResponse: '', userInput: 'Target', loading: false,
-    lastMetersVoiceResponseRef: { current: null },
     lastAutoSpokenRef: { current: '' }, voicePreambleRef: { current: '' },
     lastMetersAbortRef: { current: null }, slowResponseTimerRef: { current: null },
     cameraReadyRef: { current: true }, submittedInputRef: { current: '' },
@@ -158,64 +153,70 @@ function screen(reply: Reply) {
   };
 }
 
-test('backend safety response stays visible while its recovery prompt is spoken exactly once', async () => {
-  const output = 'I found Target at its verified address. GPS is too uncertain for a precise turn.';
-  const s = screen({ output, warning: 'turn_withheld', guidanceKind: 'withheld', safetyReasons: ['gps_uncertain'] });
+test('an answer is spoken exactly once and stays on the screen', async () => {
+  const output = "I can't tell which way Target is from here. It is within about 90 feet.";
+  const s = screen({ output, warning: 'direction_unclear' });
   await s.handle();
   s.flush();
   s.autoSpeak(); // repeated effect execution cannot add another speech request
   assert.equal(s.context.aiResponse, output);
-  assert.deepEqual(s.spoken, [getSafetyGateVoicePrompt(['gps_uncertain'])]);
+  assert.deepEqual(s.spoken, [output]);
   assert.deepEqual(s.statuses, []);
 });
 
-test('the branch question speaks its addresses once, even with other reasons', async () => {
-  const reasons = ['gps_uncertain', 'moved_since_capture', 'destination_branch_ambiguous'];
-  const output = 'I found more than one nearby Target. Please specify the street address: 10 A St or 20 B St.';
-  const s = screen({ output, safetyReasons: reasons });
-  await s.handle(); s.flush();
-  assert.equal(s.context.aiResponse, output);
-  assert.deepEqual(s.spoken, [output]);
-});
-
-test('warning-only heading conflict receives its predefined prompt once', async () => {
-  const s = screen({ output: 'The compass and Street View disagree.', warning: 'heading_sources_disagree' });
-  await s.handle(); s.flush();
-  assert.deepEqual(s.spoken, [getSafetyGateVoicePrompt(undefined, 'heading_sources_disagree')]);
-});
-
-for (const reply of [
-  { output: 'Turn right toward the verified destination.', targetHeading: 180, currentHeading: 90 },
-  { output: 'A future backend explanation.', safetyReasons: ['future_reason'], warning: 'turn_withheld' },
-]) {
-  test(`normal or unknown response preserves its original spoken text: ${reply.output}`, async () => {
-    const s = screen(reply);
-    await s.handle(); s.flush();
-    assert.equal(s.context.aiResponse, reply.output);
-    assert.deepEqual(s.spoken, [reply.output]);
-  });
+/** What the server answers when it knows where the entrance is: here, straight ahead in the photo. */
+function foundEntrance(): Reply {
+  const entranceGuidance = { degrees: 0, what: 'The entrance of Target', howFar: 'a few steps', notes: 'Source: your photo and Google Maps.' };
+  return { output: entranceGuidanceText(entranceGuidance), entranceGuidance };
 }
 
-for (const reply of [
-  { output: 'The same GPS explanation.', safetyReasons: ['gps_uncertain'] },
-  { output: 'The same successful turn.', targetHeading: 180, currentHeading: 90 },
-]) {
-  test(`identical text in two independent requests is spoken once per request: ${reply.output}`, async () => {
-    const s = screen(reply);
-    await s.handle(); s.flush();
-    s.prepare();
-    await s.handle(); s.flush();
-    const text = getSafetyGateVoicePrompt(reply.safetyReasons) ?? reply.output;
-    assert.deepEqual(s.spoken, [text, text]);
-  });
-}
+test('the turn to the entrance is spoken for the way the phone points when the answer arrives', async () => {
+  const reply = foundEntrance();
+  const s = screen(reply);
+  s.context.sendLastMetersRequest = async () => {
+    s.context.headingRef.current = 164; // The phone faced 90 degrees for the photo and turned during the wait.
+    return reply;
+  };
+  await s.handle();
+  s.flush();
+  assert.deepEqual(s.spoken, ['Turn 75 degrees to your left. The entrance of Target is a few steps that way. Source: your photo and Google Maps.']);
+  assert.equal(s.context.aiResponse, s.spoken[0]);
+  assert.equal(s.context.capturedImage, null, 'the answered photo is cleared like any other');
+});
 
-test('explicit replay repeats the selected prompt, and stop does not request another playback', async () => {
-  const s = screen({ output: 'Original backend details.', safetyReasons: ['gps_uncertain'] });
+test('without a compass the answer says where the entrance was in the photo', async () => {
+  const reply = foundEntrance();
+  const s = screen(reply);
+  s.context.headingRef.current = null;
+  await s.handle();
+  s.flush();
+  assert.deepEqual(s.spoken, [reply.output]);
+  assert.match(reply.output, /^When you took the photo, the entrance of Target was straight ahead, a few steps away\./);
+});
+
+test('neither uncertain GPS nor a turned phone asks for another photo', async () => {
+  const s = screen(foundEntrance());
+  s.context.capturedPhotoLocationRef.current.coords.accuracy = 60;
+  s.context.headingRef.current = 270;
+  await s.handle();
+  s.flush();
+  assert.equal(s.spoken.length, 1);
+  assert.match(s.spoken[0], /^Turn around 180 degrees without moving forward\. The entrance of Target/);
+});
+
+test('identical text in two independent requests is spoken once per request', async () => {
+  const s = screen({ output: 'The same answer.' });
+  await s.handle(); s.flush();
+  s.prepare();
+  await s.handle(); s.flush();
+  assert.deepEqual(s.spoken, ['The same answer.', 'The same answer.']);
+});
+
+test('explicit replay repeats the answer, and stop does not request another playback', async () => {
+  const s = screen({ output: 'The answer.' });
   await s.handle(); s.flush();
   await s.replay();
-  const prompt = getSafetyGateVoicePrompt(['gps_uncertain']);
-  assert.deepEqual(s.spoken, [prompt, prompt]);
+  assert.deepEqual(s.spoken, ['The answer.', 'The answer.']);
   s.setSpeaking(true);
   const stops = s.stopped();
   await s.replay();
@@ -223,30 +224,33 @@ test('explicit replay repeats the selected prompt, and stop does not request ano
   assert.equal(s.spoken.length, 2);
 });
 
-test('a later successful answer replaces the previous safety speech override', async () => {
-  const s = screen({ output: 'Old withheld answer.', safetyReasons: ['gps_uncertain'] });
+test('a later answer replaces the previous one', async () => {
+  const s = screen({ output: 'Old answer.' });
   await s.handle(); s.flush();
   s.prepare();
-  s.context.sendLastMetersRequest = async () => ({ output: 'Turn right.', targetHeading: 180, currentHeading: 90 });
+  s.context.sendLastMetersRequest = async () => ({ output: 'New answer.' });
   await s.handle(); s.flush();
   await s.replay();
-  assert.deepEqual(s.spoken.slice(1), ['Turn right.', 'Turn right.']);
+  assert.deepEqual(s.spoken.slice(1), ['New answer.', 'New answer.']);
 });
 
-test('client sensor rejection still hides and never speaks an invalid backend turn', async () => {
-  const s = screen({ output: 'Turn right now.', targetHeading: 180, currentHeading: 90 });
-  s.context.headingRef.current = 180;
-  await s.handle(); s.flush();
-  assert.equal(s.context.aiResponse, RECAPTURE_MESSAGE);
-  assert.deepEqual(s.spoken, [RECAPTURE_MESSAGE]);
+test('a photo taken before the phone had a location uses the current one', async () => {
+  const s = screen(foundEntrance());
+  let sent: { lat?: number; lng?: number } = {};
+  s.context.sendLastMetersRequest = async (data: typeof sent) => { sent = data; return foundEntrance(); };
+  s.context.capturedPhotoLocationRef.current = null;
+  await s.handle();
+  assert.deepEqual([sent.lat, sent.lng], [40.7, -74]);
 });
 
-test('invalid capture GPS keeps the existing recapture behavior without duplicate speech', async () => {
+test('without any location the phone says so and keeps the photo', async () => {
   const s = screen({ output: 'Should not be requested.' });
   s.context.capturedPhotoLocationRef.current = null;
+  s.context.locationRef.current = null;
   await s.handle(); s.flush();
-  assert.equal(s.context.aiResponse, RECAPTURE_MESSAGE);
-  assert.deepEqual(s.spoken, [RECAPTURE_MESSAGE]);
+  assert.deepEqual(s.statuses, [LAST_METERS_STATUS.missing_location]);
+  assert.deepEqual(s.spoken, []);
+  assert.ok(s.context.capturedImage);
 });
 
 for (const gps of ['live', 'lost']) {
@@ -255,7 +259,7 @@ for (const gps of ['live', 'lost']) {
     let sent: { compassAccuracyLevel?: number; sensors?: { latestHeadingAccuracyLevel?: number | null } } = {};
     s.context.sendLastMetersRequest = async (data: typeof sent) => {
       sent = data;
-      return { output: 'Turn withheld.', guidanceKind: 'withheld' };
+      return { output: 'An answer.' };
     };
     s.context.headingAccuracyRef.current = 1; // It dropped after the photo.
     if (gps === 'lost') s.context.locationRef.current = null;
@@ -271,7 +275,7 @@ test('a cancelled request cannot speak its late response', async () => {
   s.context.sendLastMetersRequest = () => new Promise<Reply>(done => { resolve = done; });
   const pending = s.handle();
   await s.handle(); // second button press cancels the pending request
-  resolve({ output: 'Late backend answer.', safetyReasons: ['gps_uncertain'] });
+  resolve({ output: 'Late backend answer.' });
   await pending; s.flush();
   assert.deepEqual(s.spoken, []);
   assert.equal(s.context.aiResponse, '');
@@ -486,34 +490,30 @@ test('a long wait gives each idle hint once, then an empty response stops the ac
   assert.deepEqual(s.events, [firstHint, continuingHint, longHint, 'Stopped: ' + longHint]);
 });
 
-for (const safety of [false, true]) {
-  test(`active hint yields immediately to ${safety ? 'Safety Gate recovery' : 'navigation'} and replay keeps the selected answer`, async t => {
-    const s = waitingScreen(t);
-    const run = s.begin();
-    await s.tick(1500);
-    // A still-speaking hint must not be interrupted by the next waiting hint.
-    await s.tick(3000);
-    assert.deepEqual(s.events, [firstHint]);
-    const reply = safety ? { output: 'Original details.', safetyReasons: ['gps_uncertain'] } : { output: 'Verified direction.' };
-    const expected = safety ? getSafetyGateVoicePrompt(['gps_uncertain'])! : reply.output;
-    run.answer(reply);
-    await run.done; s.flush(); await s.tick(30000);
-    assert.deepEqual(s.events, [firstHint, 'Stopped: ' + firstHint, expected]);
-    await s.finishSpeech(); await s.replay(); await nextTurn();
-    assert.equal(s.events.at(-1), expected);
-  });
-}
-
-test('pending audio setup and an already playing safety answer both have priority over progress', async t => {
+test('an active hint yields immediately to the answer, and replay keeps the answer', async t => {
   const s = waitingScreen(t);
   const run = s.begin();
-  s.context.speakAnswer('Safety warning.');
-  // The warning has claimed playback but the mocked device has not started speaking yet.
+  await s.tick(1500);
+  // A still-speaking hint must not be interrupted by the next waiting hint.
+  await s.tick(3000);
+  assert.deepEqual(s.events, [firstHint]);
+  run.answer({ output: 'The direction.' });
+  await run.done; s.flush(); await s.tick(30000);
+  assert.deepEqual(s.events, [firstHint, 'Stopped: ' + firstHint, 'The direction.']);
+  await s.finishSpeech(); await s.replay(); await nextTurn();
+  assert.equal(s.events.at(-1), 'The direction.');
+});
+
+test('pending audio setup and an already playing answer both have priority over progress', async t => {
+  const s = waitingScreen(t);
+  const run = s.begin();
+  s.context.speakAnswer('Earlier answer.');
+  // The answer has claimed playback but the mocked device has not started speaking yet.
   t.mock.timers.tick(1500);
   await nextTurn(); await s.tick(3000);
-  assert.deepEqual(s.events, ['Safety warning.']);
+  assert.deepEqual(s.events, ['Earlier answer.']);
   await s.finishSpeech(); await s.tick(4500);
-  assert.deepEqual(s.events, ['Safety warning.', longHint]);
+  assert.deepEqual(s.events, ['Earlier answer.', longHint]);
   run.answer({ output: 'Verified answer.' }); await run.done;
 });
 
@@ -541,7 +541,7 @@ test('a slow timeout stops its hint and preserves the existing spoken error exac
   run.fail(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }));
   await run.done; s.flush(); await s.tick(30000);
   assert.deepEqual(s.events, [firstHint, 'Stopped: ' + firstHint,
-    'Last Meters took too long to answer. The server may be busy. Take a new photo and try again.']);
+    'Last Meters took too long to answer. The server may be busy. Tap Last Meters to try again.']);
 });
 
 test('all five real module events have distinct prompts, with duplicates suppressed', async t => {
@@ -577,22 +577,16 @@ test('concurrent B and C start events share one utterance without a queue', asyn
   ]);
 });
 
-for (const safety of [false, true]) {
-  test(`module speech yields to the ${safety ? 'safety recovery' : 'validated result'} and discards pending prompts`, async t => {
-    const s = waitingScreen(t);
-    const run = s.begin();
-    run.startModule('preCheck');
-    await s.tick(120);
-    run.startModule('destinationMatch');
-    const reply = safety ? { output: 'Original warning details.', safetyReasons: ['gps_uncertain'] } : { output: 'Verified directions.' };
-    run.answer(reply);
-    await run.done; s.flush(); await s.tick(20000);
-    assert.deepEqual(s.events, [
-      LAST_METERS_VOICE_PROMPTS.preCheck, 'Stopped: ' + LAST_METERS_VOICE_PROMPTS.preCheck,
-      getSafetyGateVoicePrompt(reply.safetyReasons) ?? reply.output,
-    ]);
-  });
-}
+test('module speech yields to the answer and discards pending prompts', async t => {
+  const s = waitingScreen(t);
+  const run = s.begin();
+  run.startModule('preCheck');
+  await s.tick(120);
+  run.startModule('destinationMatch');
+  run.answer({ output: 'The direction.' });
+  await run.done; s.flush(); await s.tick(20000);
+  assert.deepEqual(s.events, [LAST_METERS_VOICE_PROMPTS.preCheck, 'Stopped: ' + LAST_METERS_VOICE_PROMPTS.preCheck, 'The direction.']);
+});
 
 test('late module events from a cancelled request cannot reach a new run', async t => {
   const s = waitingScreen(t);
@@ -675,15 +669,14 @@ test('the long reminder is still available after an earlier module and a quiet i
 test('cancellation keeps the previous replay target even after a late result', async t => {
   const s = waitingScreen(t);
   const first = s.begin();
-  first.answer({ output: 'Original details.', safetyReasons: ['gps_uncertain'] });
+  first.answer({ output: 'First answer.' });
   await first.done; s.flush(); await nextTurn(); await s.finishSpeech();
   const second = s.begin();
   second.startModule('currentViewMatch');
   await s.handle(); await nextTurn(); await s.finishSpeech();
   second.answer({ output: 'Late answer.' }); await second.done; s.flush();
   await s.replay(); await s.tick(20000);
-  const recovery = getSafetyGateVoicePrompt(['gps_uncertain']);
-  assert.deepEqual(s.events, [recovery, 'Last Meters cancelled.', recovery]);
+  assert.deepEqual(s.events, ['First answer.', 'Last Meters cancelled.', 'First answer.']);
 });
 
 test('input validation announces exactly the missing field', async () => {

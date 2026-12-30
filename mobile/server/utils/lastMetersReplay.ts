@@ -9,7 +9,7 @@
  * replay with a reason, but it must never invent data.
  */
 import { createHash } from "node:crypto";
-import { type LastMetersSensors, validPoint } from "../../src/utils/lastMetersSafety";
+import { type LastMetersSensors, validPoint } from "../../src/utils/lastMetersSensors";
 
 /** Bump by hand whenever a change could alter Last Meters results. */
 export const LAST_METERS_PIPELINE_VERSION = "4.0.0-three-steps";

@@ -20,6 +20,7 @@ import './lastMetersTrial.test.ts';
 import './lastMetersInputClassification.test.ts';
 import './lastMetersDestination.test.ts';
 import './lastMetersSafety.test.ts';
+import './lastMetersSensors.test.ts';
 import './lastMetersReplay.test.ts';
 import './lastMetersTestRow.test.ts';
 import './lastMetersReplayInput.test.ts';

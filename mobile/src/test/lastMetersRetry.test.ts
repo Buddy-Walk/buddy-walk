@@ -38,7 +38,7 @@ import {
   parseLastMetersRequest,
   replayRequest,
 } from "../../server/utils/lastMetersReplay";
-import type { LastMetersSensors } from "../../src/utils/lastMetersSafety";
+import type { LastMetersSensors } from "../../src/utils/lastMetersSensors";
 
 // These run against the in-memory log store with stand-ins for OpenAI and
 // Street View, so no test makes a paid or network call.
