@@ -3,7 +3,8 @@ import { doorAt, drawCityPlan, toLatLng, type CitySquare, type LatLng, type Poin
 // An invented town for the Last Meters tests. Elm Street runs from west to
 // east, 10 m wide, with a sidewalk of 4 m and a row of shops 20 m wide on each
 // side: even door numbers in the north, odd ones in the south. Oak Avenue
-// crosses it at the east end, past the last shops.
+// crosses it at the east end, past the last shops. Street View has a camera
+// every 15 m along Elm Street.
 
 export const TOWN: LatLng = { lat: 40.01, lng: -73.01 };
 
@@ -39,6 +40,8 @@ export const BOOKS = { placeName: "Corner Books", placeAddress: "106 Elm St, Som
 export const BOOKS_DOOR = doorAt(PLAN, BOOKS.placeAddress)!;
 /** On the sidewalk, 3 m from its door. */
 export const IN_FRONT: Point = { east: 0, north: 6 };
+export const CAMERAS = [-60, -45, -30, -15, 0, 15, 30, 45, 60].map(east => ({ panoId: `camera${east}`, point: { east, north: 0 }, ageYears: 1 }));
+
 /** One letter for each part of the photo, left to right: E a door, f only the front, . neither. */
 const sidesOf = (parts: string) =>
   Object.fromEntries([...parts].map((part, i) => [`part_${i + 1}`, { front: part !== ".", entrance: part === "E" }]));
@@ -50,3 +53,12 @@ export function storeInPhoto(answer: string, identifiedBy = "nothing", evidence 
     ...sidesOf(parts),
   });
 }
+
+/** What Street View shows of the store. */
+export function storeInStreetView(fields: Record<string, string> = {}): string {
+  return JSON.stringify({
+    pictures_show: "Shops.", answer: "not_there", identified_by: "nothing", evidence: "", points_to: "nothing", picture: "none", third: "none",
+    other_business: "", ...fields,
+  });
+}
+export const DOOR_IN_STREET_VIEW = { answer: "found", identified_by: "name", evidence: "CORNER BOOKS", points_to: "door", picture: "B", third: "middle" };

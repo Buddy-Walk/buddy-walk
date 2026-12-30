@@ -9,6 +9,7 @@ import './lastMetersTiming.test.ts';
 import './outdoorPanorama.test.ts';
 import './cityPlan.test.ts';
 import './lastMetersPhotoSearch.test.ts';
+import './lastMetersEntranceView.test.ts';
 import './lastMetersPipeline.test.ts';
 import './lastMetersExits.test.ts';
 import './lastMetersTrial.test.ts';
