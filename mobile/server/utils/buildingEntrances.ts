@@ -18,8 +18,6 @@ export interface BuildingEntrance {
 
 export interface BuildingGeometry {
   entrances: BuildingEntrance[];
-  /** Outer rings, each a closed list of points. */
-  outlines: LatLngPoint[][];
   buildingPlaceIds: string[];
 }
 
@@ -68,28 +66,6 @@ function toPoint(value: any): LatLngPoint | null {
     : null;
 }
 
-function ringsFromGeoJson(geometry: any): LatLngPoint[][] {
-  const toRing = (ring: unknown): LatLngPoint[] =>
-    Array.isArray(ring)
-      ? ring
-          .map((pair) =>
-            Array.isArray(pair) && typeof pair[0] === "number" && typeof pair[1] === "number"
-              ? { lat: pair[1], lng: pair[0] }
-              : null
-          )
-          .filter((point): point is LatLngPoint => point !== null)
-      : [];
-  if (geometry?.type === "Polygon" && Array.isArray(geometry.coordinates)) {
-    return [toRing(geometry.coordinates[0])].filter((ring) => ring.length >= 3);
-  }
-  if (geometry?.type === "MultiPolygon" && Array.isArray(geometry.coordinates)) {
-    return geometry.coordinates
-      .map((polygon: unknown[]) => toRing(polygon?.[0]))
-      .filter((ring: LatLngPoint[]) => ring.length >= 3);
-  }
-  return [];
-}
-
 export function parseBuildingGeometry(geocodeResult: any): BuildingGeometry {
   const entrances: BuildingEntrance[] = (Array.isArray(geocodeResult?.entrances) ? geocodeResult.entrances : [])
     .map((entrance: any) => {
@@ -105,15 +81,11 @@ export function parseBuildingGeometry(geocodeResult: any): BuildingGeometry {
     })
     .filter((entrance: BuildingEntrance | null): entrance is BuildingEntrance => entrance !== null);
 
-  const outlines: LatLngPoint[][] = [];
   const buildingPlaceIds: string[] = [];
   for (const building of Array.isArray(geocodeResult?.buildings) ? geocodeResult.buildings : []) {
     if (typeof building?.place_id === "string") buildingPlaceIds.push(building.place_id);
-    for (const outline of Array.isArray(building?.building_outlines) ? building.building_outlines : []) {
-      outlines.push(...ringsFromGeoJson(outline?.display_polygon));
-    }
   }
-  return { entrances, outlines, buildingPlaceIds };
+  return { entrances, buildingPlaceIds };
 }
 
 /** Nearest entrance; a "PREFERRED" one wins ties within 10 meters. */
@@ -129,52 +101,4 @@ export function selectNearestEntrance(
     (item) => item.entrance.tags.includes("PREFERRED") && item.distanceMeters - ranked[0].distanceMeters <= 10
   );
   return preferred ?? ranked[0];
-}
-
-/** Local flat projection in meters around `origin`; accurate at building scale. */
-function project(origin: LatLngPoint, point: LatLngPoint): { x: number; y: number } {
-  const metersPerDegreeLat = 111_320;
-  const metersPerDegreeLng = 111_320 * Math.cos((origin.lat * Math.PI) / 180);
-  return {
-    x: (point.lng - origin.lng) * metersPerDegreeLng,
-    y: (point.lat - origin.lat) * metersPerDegreeLat,
-  };
-}
-
-/** 0 when the user is inside the outline, otherwise meters to its nearest edge. */
-export function distanceToOutlineMeters(user: LatLngPoint, outline: LatLngPoint[]): number {
-  if (outline.length < 3) return Infinity;
-  const points = outline.map((point) => project(user, point));
-  let inside = false;
-  let nearest = Infinity;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const a = points[i];
-    const b = points[j];
-    if (a.y > 0 !== b.y > 0 && 0 < ((b.x - a.x) * (0 - a.y)) / (b.y - a.y) + a.x) {
-      inside = !inside;
-    }
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const lengthSquared = dx * dx + dy * dy;
-    const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / lengthSquared));
-    nearest = Math.min(nearest, Math.hypot(a.x + t * dx, a.y + t * dy));
-  }
-  return inside ? 0 : nearest;
-}
-
-/**
- * Whether the user is standing at the building itself. The allowance grows
- * with GPS error but is capped so a user across a wide avenue does not count.
- */
-export function isBesideBuilding(
-  user: LatLngPoint,
-  outlines: LatLngPoint[][],
-  gpsAccuracyMeters?: number
-): boolean {
-  if (outlines.length === 0) return false;
-  const allowance = Math.min(
-    40,
-    Math.max(20, typeof gpsAccuracyMeters === "number" && Number.isFinite(gpsAccuracyMeters) ? gpsAccuracyMeters : 0)
-  );
-  return outlines.some((outline) => distanceToOutlineMeters(user, outline) <= allowance);
 }

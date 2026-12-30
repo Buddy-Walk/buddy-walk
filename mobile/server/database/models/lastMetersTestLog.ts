@@ -1,14 +1,9 @@
 import type { LastMetersModuleTimings } from "../../utils/lastMetersTiming";
 import mongoose, { Schema } from "mongoose";
 import { LAST_METERS_TEST_SCENARIOS } from "../../utils/lastMetersNavigation";
-import type {
-  HeadingSourcesDisagreeDiagnostics,
-  LastMetersTestScenario,
-} from "../../utils/lastMetersNavigation";
+import type { LastMetersTestScenario } from "../../utils/lastMetersNavigation";
 import type { PlaceCandidateLog } from "../../utils/nearbyPlaces";
-import type { PanoramaAttempt } from "../../services/outdoorPanoramaSelection";
 import type { ReplayInput } from "../../utils/lastMetersReplay";
-import type { WalkingEvidence } from "../../utils/lastMetersPolicy";
 import { LAST_METERS_PATHS, type LastMetersPath } from "../../config/lastMetersPaths";
 
 export const REVIEW_OUTCOMES = ["got_there", "needed_retake", "would_not_get_there"] as const;
@@ -110,7 +105,7 @@ export interface lastMetersTestLogInterface {
     failureKinds: string[];
   };
   /** Privacy-preserving compass vs visual heading conflict diagnostics. */
-  headingSourcesDisagree?: HeadingSourcesDisagreeDiagnostics;
+  headingSourcesDisagree?: Record<string, unknown>;
   /** Privacy-preserving orientation corroboration diagnostics. */
   orientationCorroboration?: {
     reason: "orientation_not_corroborated" | null;
@@ -126,7 +121,7 @@ export interface lastMetersTestLogInterface {
     components?: unknown[];
     hardGateHints?: string[];
   };
-  walkingEvidence?: WalkingEvidence;
+  walkingEvidence?: Record<string, unknown>;
   panoramaTargetHeading?: number;
   confidenceMethod?: "heuristic-not-calibrated";
   destination: string;
@@ -139,7 +134,7 @@ export interface lastMetersTestLogInterface {
   panoramaPhoto?: string;
   panoramaDate?: string;
   panoramaStatus?: string;
-  panoramaValidation?: PanoramaAttempt[];
+  panoramaValidation?: { panoId?: string; status: string; reason?: string; distanceMeters?: number }[];
   /** "pipeline" when matched, "background" when saved only for review. */
   panoramaSource?: "pipeline" | "background";
   panoId?: string;
