@@ -54,6 +54,12 @@ export function storeInPhoto(answer: string, identifiedBy = "nothing", evidence 
   });
 }
 
+type Sign = { text: string; kind: string };
+/** The signs in the photo, for the whole photo and for each of its five parts. */
+export function signsInPhoto(whole: Sign[] = [], parts: Sign[][] = [[], [], [], [], []]): string {
+  return JSON.stringify({ photo_shows: "A street.", whole_photo: whole, ...Object.fromEntries(parts.map((signs, i) => [`part_${i + 1}`, signs])) });
+}
+
 /** What Street View shows of the store. */
 export function storeInStreetView(fields: Record<string, string> = {}): string {
   return JSON.stringify({

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameraSearchPoints, entranceOnPlan, entranceViews, readEntranceReply } from "../../server/services/lastMetersEntranceView";
+import { cameraSearchPoints, entranceAt, entranceOnPlan, entranceViews, readEntranceReply } from "../../server/services/lastMetersEntranceView";
+import { decideTurn, logTurn } from "../../server/services/lastMetersTurn";
 import { bearing, doorAt, turnBetween } from "../../server/utils/cityPlan";
-import { BOOKS, BOOKS_DOOR, CAMERAS, DOOR_IN_STREET_VIEW, PLAN, storeInStreetView } from "./elmStreet";
+import { BOOKS, BOOKS_DOOR, CAMERAS, DOOR_IN_STREET_VIEW, IN_FRONT, PLAN, storeInStreetView } from "./elmStreet";
 
 const LAST_SHOP = doorAt(PLAN, "112 Elm St")!;
 
@@ -48,4 +49,39 @@ test("a line just past the last wall still means that wall", () => {
   const camera = { panoId: "oak", point: { east: 80, north: 40 }, ageYears: 1 };
   const past = turnBetween(0, bearing(camera.point, { east: 70, north: 9 })) - 4;
   assert.ok(entranceOnPlan(PLAN, LAST_SHOP, { camera, heading: past }, { degrees: 0, door: false })!.point.east < 72);
+});
+
+test("the turn is the direction to the entrance minus the compass, when most spots agree on it", () => {
+  const entrance = entranceAt(PLAN, BOOKS_DOOR, { east: 0, north: 8 }, "street_view_door");
+  const at = (point: { east: number; north: number }, weight: number) => ({ point, weight });
+  const east = { east: 25, north: 6 };
+  const turn = decideTurn(PLAN, [at(east, 1)], entrance, 200);
+  assert.ok(Math.abs(turn.degrees! - 75) <= 5 && turn.agree > 0.95, JSON.stringify(turn));
+  assert.ok(turn.withinMeters > 24 && turn.withinMeters < 32 && turn.acrossStreet === 0);
+
+  // One spot in ten on the other side of the door changes nothing. Three in ten do.
+  const west = { east: -25, north: 6 };
+  assert.ok(Math.abs(decideTurn(PLAN, [at(east, 0.9), at(west, 0.1)], entrance, 200).degrees! - 75) <= 5);
+  assert.equal(decideTurn(PLAN, [at(east, 0.7), at(west, 0.3)], entrance, 200).degrees, null);
+  // From the other sidewalk there is a street in between.
+  assert.ok(decideTurn(PLAN, [at({ east: 0, north: -7 }, 1)], entrance, 0).acrossStreet > 0.95);
+});
+
+test("the city's point for a door number is less sure than a door seen in Street View", () => {
+  const agree = (source: "street_view_door" | "door_number") =>
+    decideTurn(PLAN, [{ point: { east: 14, north: 6 }, weight: 1 }], entranceAt(PLAN, BOOKS_DOOR, { east: 0, north: 8 }, source), 270).agree;
+  assert.ok(agree("street_view_door") > agree("door_number"));
+  assert.equal(decideTurn(PLAN, [{ point: IN_FRONT, weight: 1 }], entranceAt(PLAN, BOOKS_DOOR, { east: 0, north: 8 }, "door_number"), 0).degrees, null);
+});
+
+test("the log only says that 8 of 10 spots agree when that is enough for a turn", () => {
+  const entrance = entranceAt(PLAN, BOOKS_DOOR, { east: 0, north: 8 }, "street_view_door");
+  const logged = (agree: number) => {
+    let response = "";
+    logTurn({ step: step => { response = step.response; } }, { degrees: agree >= 0.8 ? 90 : null, agree, withinMeters: 20, acrossStreet: 0 }, entrance);
+    return response;
+  };
+  assert.match(logged(0.77), /^NO_TURN \(7 of 10 spots agree\)/);
+  assert.match(logged(0.8), /^TURN: 90 degrees \(8 of 10 spots agree\)/);
+  assert.match(logged(0.9995), /\(10 of 10 spots agree\)/);
 });
