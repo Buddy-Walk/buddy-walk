@@ -43,8 +43,8 @@ The model recognised the destination in 4 of the 8 photos that show it, and it n
 All of these Trials have now been used, so the next test needs new ones.
 
 Street View often shows no entrance.
-Among the 40 New York City stores in these Trials it shows the door at 24 and only the store or its sign at 9.
-At the other 7 it does not show the store, or the model's answer could not be confirmed. At 4 of them Google's pictures are from 2024 and show other shops or a building site.
+Among the 40 New York City stores in these Trials it shows the door at 26 and only the store or its sign at 9.
+At the other 5 nothing in the pictures identifies the store. At 4 of them Google's pictures are from 2024 and show other shops or a building site.
 This costs little: answered as if Street View never showed the store, the 50 Trials that can be scored give 30 correct directions instead of 32, and no further wrong one.
 The door number on the street plan then takes its place.
 But an answer only says "the entrance" when a picture shows the door. Otherwise it says "the front", and that the door was not seen.
@@ -52,7 +52,7 @@ But an answer only says "the entrance" when a picture shows the door. Otherwise 
 The entrance that Google Places lists helps where no picture of the address shows the destination.
 It has a preferred one for 39 of the 44 stores in these Trials, which are the 40 in New York City and 4 in New Jersey.
 But at 6 of the 35 that could be checked it is the wrong door, so it only says where to look: the destination must be seen there.
-11 stores need that look, and at 5 of them, 3 in New Jersey, the pictures show the door.
+9 stores need that look, and at 3 of them, all in New Jersey, the pictures show the door.
 At the other 6 Google lists no entrance or the wrong one, or its picture is older than the store.
 What the model makes of these pictures has not been tested yet.
 

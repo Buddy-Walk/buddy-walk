@@ -65,17 +65,26 @@ export function photoSearchRequest(images: readonly string[], place: PhotoSearch
   );
 }
 
+/** Whether writing on a sign is the place's name. Google's name for it can say more than the sign, or less. */
+function isNameOf({ placeName, types }: PhotoSearchPlace, writing: string): boolean {
+  const copied = normalizeMatchText(writing);
+  // "Popeyes Louisiana Kitchen" has a "POPEYES" sign. "The" or "7" is not enough.
+  if (copied.length >= 4 && `${normalizeMatchText(placeName)} `.startsWith(`${copied} `)) return true;
+  // What Google adds in brackets, or after a comma or dash, need not be on the sign.
+  const ownName = placeName.split(/[,(|]| [-–] /)[0];
+  if (signTextMatchesPlaceName(writing, placeName) || signTextMatchesPlaceName(writing, ownName)) return true;
+  // The name and the kind of place can be one word: "citibank" for Citi.
+  const word = normalizeMatchText(ownName).replace(/ /g, "");
+  return word !== "" && types.some(type => ` ${copied} `.includes(` ${word}${type.replace(/_/g, "")} `));
+}
+
 /** Whether what a reply copied is the place's own name or door number. A model can also take a notice in a window for its name. */
-export function identifiesPlace(identifiedBy: unknown, evidence: string, { placeName, placeAddress }: Pick<PhotoSearchPlace, "placeName" | "placeAddress">): boolean {
+export function identifiesPlace(identifiedBy: unknown, evidence: string, place: PhotoSearchPlace): boolean {
   if (identifiedBy === "building_number") {
-    const doorNumber = /^\s*(\d+(?:-\d+)?[a-z]?)\b/i.exec(placeAddress)?.[1];
+    const doorNumber = /^\s*(\d+(?:-\d+)?[a-z]?)\b/i.exec(place.placeAddress)?.[1];
     return doorNumber !== undefined && ` ${normalizeMatchText(evidence)} `.includes(` ${normalizeMatchText(doorNumber)} `);
   }
-  if (identifiedBy === "brand") return true;
-  const copied = normalizeMatchText(evidence);
-  // Google adds words after the name on the sign: "Popeyes Louisiana Kitchen" has a "POPEYES" sign. "The" or "7" is not enough.
-  return identifiedBy === "name" && (signTextMatchesPlaceName(evidence, placeName) ||
-    (copied.length >= 4 && `${normalizeMatchText(placeName)} `.startsWith(`${copied} `)));
+  return identifiedBy === "brand" || (identifiedBy === "name" && isNameOf(place, evidence));
 }
 
 /** Where a reply says the place is in the photo. Throws when it is not in the asked-for format. */

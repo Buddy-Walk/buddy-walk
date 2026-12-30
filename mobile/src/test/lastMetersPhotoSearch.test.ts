@@ -36,7 +36,7 @@ test("the question names the place and never says where the user is", async () =
   assert.match(JSON.stringify(photoSearchRequest([], { ...PLACE, types: ["establishment"] }).messages), /The place: \\"Target\\", 310/);
 });
 
-for (const { name, place, answer, sighting } of [
+for (const { name, place, types, answer, sighting } of [
   { name: "a brand's logo", answer: storeInPhoto("yes", "brand", "Target", "EEEEE"), sighting: { degrees: 0, doorSeen: true } },
   { name: "a door left of the storefront", answer: storeInPhoto("yes", "name", "TARGET", "EEfff"), sighting: { degrees: -18, doorSeen: true } },
   { name: "only the storefront, at the right edge", answer: storeInPhoto("yes", "name", "TARGET", "....f"), sighting: { degrees: 23, doorSeen: false } },
@@ -45,16 +45,21 @@ for (const { name, place, answer, sighting } of [
   { name: "its door number", answer: storeInPhoto("yes", "building_number", "310 TEST STREET", "..E.."), sighting: { degrees: 0, doorSeen: true } },
   { name: "the short name on its sign", place: "Popeyes Louisiana Kitchen", answer: storeInPhoto("yes", "name", "POPEYES", "..E.."), sighting: { degrees: 0, doorSeen: true } },
   { name: "a name without the branch Google adds", place: "Xi'an Famous Foods 西安名吃 | Seaport", answer: storeInPhoto("yes", "name", "XI'AN FAMOUS FOODS.", "fffff"), sighting: { degrees: 0, doorSeen: false } },
+  { name: "a sign that goes on after the name", place: "Elm College, CUNY (Student Center)", answer: storeInPhoto("yes", "name", "ELM COLLEGE THE CITY UNIVERSITY OF NEW YORK", "..E.."), sighting: { degrees: 0, doorSeen: true } },
+  { name: "its name and kind in one word", place: "Citi", types: ["atm", "bank"], answer: storeInPhoto("yes", "name", "citibank", "..E.."), sighting: { degrees: 0, doorSeen: true } },
   { name: "how far away it is", answer: storeInPhoto("yes", "name", "TARGET", "..E..", "across_the_road"), sighting: { degrees: 0, doorSeen: true, howFar: "across_the_road" } },
   { name: "a distance that was not asked for", answer: storeInPhoto("yes", "name", "TARGET", "..E..", "30 metres"), sighting: { degrees: 0, doorSeen: true } },
   { name: "another door number", answer: storeInPhoto("yes", "building_number", "1310 TEST STREET", "..E.."), sighting: undefined },
   { name: "writing that is not its name", answer: storeInPhoto("yes", "name", "hiring holiday helpers", "fffff"), sighting: undefined },
+  { name: "a name that only begins the same way", place: "Citi", types: ["atm", "bank"], answer: storeInPhoto("yes", "name", "CITIZENS BANK", "..E.."), sighting: undefined },
+  { name: "the kind of place without its name", place: "Joe's Pizza", types: ["restaurant"], answer: storeInPhoto("yes", "name", "PIZZA RESTAURANT", "..E.."), sighting: undefined },
+  { name: "the kind of place, when the name has no Latin letters", place: "西安名吃", types: ["restaurant"], answer: storeInPhoto("yes", "name", "RESTAURANT", "..E.."), sighting: undefined },
   { name: "a yes that names nothing", answer: storeInPhoto("yes", "nothing", "", "EEEEE"), sighting: undefined },
   { name: "a place that only fits the kind", answer: storeInPhoto("unsure", "nothing", "", "..EE."), sighting: undefined },
   { name: "another street", answer: storeInPhoto("no"), sighting: undefined },
 ]) {
   test(`the photo reply is read: ${name}`, () => {
-    assert.deepEqual(readSighting(answer, { ...PLACE, placeName: place ?? PLACE.placeName }), sighting && { howFar: "cannot_tell", ...sighting });
+    assert.deepEqual(readSighting(answer, { ...PLACE, placeName: place ?? PLACE.placeName, types: types ?? PLACE.types }), sighting && { howFar: "cannot_tell", ...sighting });
   });
 }
 

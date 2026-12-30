@@ -172,7 +172,7 @@ function entranceRequest(pictures: readonly string[], place: Pick<PhotoSearchPla
 }
 
 /** Which way from the view's middle the reply points, or undefined when nothing it copied identifies the place. */
-export function readEntranceReply(reply: string, place: Pick<PhotoSearchPlace, "placeName" | "placeAddress">): EntranceSighting | undefined {
+export function readEntranceReply(reply: string, place: PhotoSearchPlace): EntranceSighting | undefined {
   const fields = JSON.parse(reply);
   const degrees = degreesInView(fields?.picture, fields?.third);
   if (fields?.answer !== "found" || fields.points_to === "nothing" || degrees === undefined ||
@@ -219,7 +219,7 @@ function doorNearPin(plan: CityPlan, pin: Point): DoorPoint | undefined {
 const turnFor = (name: string) =>
   ([...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 9973, 7) % (2 * MOST_TURN_DEGREES + 1)) - MOST_TURN_DEGREES;
 
-type EntrancePlace = Pick<VerifiedNearbyDestination, "placeId" | "placeName" | "placeAddress">;
+type EntrancePlace = PhotoSearchPlace & Pick<VerifiedNearbyDestination, "placeId">;
 type StepLog = Pick<LastMetersTrial, "step">;
 
 /** Asks whether a camera shows the store, and works out where its door or sign is. */
