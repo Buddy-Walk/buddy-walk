@@ -75,7 +75,7 @@ const PLACE_TYPE_ALIASES: Record<string, string[]> = {
   supermarket: ["grocery_or_supermarket", "supermarket"],
 };
 
-function normalizeMatchText(value: string): string {
+export function normalizeMatchText(value: string): string {
   return value
     .toLowerCase()
     .replace(/['’]/g, "")

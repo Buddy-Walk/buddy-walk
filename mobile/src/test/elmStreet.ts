@@ -39,3 +39,14 @@ export const BOOKS = { placeName: "Corner Books", placeAddress: "106 Elm St, Som
 export const BOOKS_DOOR = doorAt(PLAN, BOOKS.placeAddress)!;
 /** On the sidewalk, 3 m from its door. */
 export const IN_FRONT: Point = { east: 0, north: 6 };
+/** One letter for each part of the photo, left to right: E a door, f only the front, . neither. */
+const sidesOf = (parts: string) =>
+  Object.fromEntries([...parts].map((part, i) => [`part_${i + 1}`, { front: part !== ".", entrance: part === "E" }]));
+
+/** Whether the photo shows the store, and in which of its parts. */
+export function storeInPhoto(answer: string, identifiedBy = "nothing", evidence = "", parts = ".....", howFar = "cannot_tell"): string {
+  return JSON.stringify({
+    photo_shows: "A street.", place_in_photo: answer, identified_by: identifiedBy, evidence, how_far: howFar,
+    ...sidesOf(parts),
+  });
+}
