@@ -42,6 +42,23 @@ describe("failureExplanation", () => {
     });
   });
 
+  it("explains why a Trial gave no direction, listing the steps that found nothing", () => {
+    expect(
+      failureExplanation(
+        trial({
+          success: false,
+          error: "direction_unclear",
+          steps: [{ name: "turn", success: false, error: "Different turns." }],
+        }),
+      ),
+    ).toEqual({
+      heading: "Why this run did not complete",
+      summary:
+        "Buddy Walk could not work out one direction: the places where the user may have stood gave different turns, the entrance was not found, or the phone gave no compass reading. The user heard that it can't tell which way, and the address, instead of a guess.",
+      details: ["turn: Different turns."],
+    });
+  });
+
   it("shows an unknown error first, before steps that failed without a name", () => {
     expect(
       failureExplanation(

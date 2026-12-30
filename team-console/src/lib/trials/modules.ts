@@ -1,4 +1,4 @@
-import { formatMeters, MISSING } from "./display";
+import { formatMeters, MISSING, ranThreeSteps } from "./display";
 import type { Trial, TrialStep } from "./schema";
 
 export type ModuleStatus = "pass" | "fail" | "na";
@@ -32,8 +32,85 @@ const degrees = (value: number | undefined, missing = MISSING) =>
 const statusOf = (step: TrialStep | undefined): ModuleStatus =>
   step ? (step.success ? "pass" : "fail") : "na";
 
+/** The modules from pipeline 4.0.0 on: the user's photo, Street View, the compass. */
+function threeStepModules(trial: Trial): TrialModules {
+  const { steps } = trial;
+  const timings = trial.moduleTimingsMs ?? {};
+  const [input, candidates, proximity, entrances, cityPlan] = [
+    "input_classification",
+    "destination_candidates",
+    "proximity_gate",
+    "building_entrances",
+    "city_plan",
+  ].map((name) => findStep(steps, name));
+  const photoSearch = findStep(steps, "destination_in_photo");
+  const comparison = findStep(steps, "entrance_in_photo");
+  const userLocation = findStep(steps, "user_location");
+  const entranceSearches = steps.filter((step) => step.name === "store_entrance");
+  const turn = findStep(steps, "turn");
+  const answer = (step: TrialStep | undefined) => step?.response || step?.error || MISSING;
+  const found = (step: TrialStep | undefined) =>
+    step?.success ? "Found" : (step?.error ?? MISSING);
+
+  return {
+    step0: {
+      status: proximity ? "pass" : "na",
+      durationMs: timings.preCheck,
+      title: "Step 0 · Destination & Map",
+      metrics: [
+        ["Input", answer(input)],
+        ["Destination verification", answer(candidates)],
+        ["Approach Gate", answer(proximity)],
+        ["Building entrances", entrances ? answer(entrances) : "Not used (single map pin)"],
+        ["City street plan", answer(cityPlan)],
+      ],
+      raw: [input, candidates, proximity, entrances, cityPlan].filter((s) => s != null),
+    },
+    moduleB: {
+      status: statusOf(userLocation ?? comparison ?? photoSearch),
+      durationMs: timings.currentViewMatch,
+      title: "Module B · User's Photo & Location",
+      metrics: [
+        ["Destination in the user's photo", found(photoSearch)],
+        ["Same entrance in Street View", found(comparison)],
+        ["User's location", answer(userLocation)],
+        ["Phone compass", degrees(trial.currentHeading)],
+      ],
+      raw: [photoSearch, findStep(steps, "photo_signs"), comparison, userLocation].filter(
+        (s) => s != null,
+      ),
+    },
+    moduleC: {
+      // The search ends early once the photo alone has answered.
+      status: photoSearch?.success ? "na" : statusOf(entranceSearches.at(-1)),
+      durationMs: timings.destinationMatch,
+      title: "Module C · Store Entrance in Street View",
+      metrics: [["Entrance", found(entranceSearches.at(-1))]],
+      raw: entranceSearches,
+    },
+    moduleD: {
+      status: statusOf(turn),
+      durationMs: timings.turnDecision,
+      title: "Module D · Turn",
+      metrics: [
+        ["GPS Accuracy", formatMeters(trial.gpsAccuracyMeters)],
+        ["Direction to the entrance minus the compass", answer(turn)],
+      ],
+      raw: turn ? [turn] : [],
+    },
+    moduleE: {
+      status: trial.turnInstruction ? "pass" : "na",
+      durationMs: timings.guidance,
+      title: "Module E · Guidance",
+      metrics: [["Turn from where the photo was taken", trial.turnInstruction || MISSING]],
+      raw: [],
+    },
+  };
+}
+
 /** The pipeline's modules as the Trial recorded them, with what each step found. */
 export function buildModules(trial: Trial): TrialModules {
+  if (ranThreeSteps(trial)) return threeStepModules(trial);
   const { steps } = trial;
   const timings = trial.moduleTimingsMs ?? {};
 

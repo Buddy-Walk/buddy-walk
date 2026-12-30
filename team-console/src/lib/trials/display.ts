@@ -13,6 +13,8 @@ export const PANORAMA_MODE_LABELS: Record<PanoramaMode, string> = {
 };
 
 const SOURCE_LABELS: Record<string, string> = {
+  user_photo: "User's photo",
+  nyc_street_plan: "New York City street plan",
   google_places: "Google Places",
   google_building_entrances: "Google building entrances",
   street_view_panorama: "Street View panorama",
@@ -63,6 +65,13 @@ export function shortCommit(commit: string): string {
   return /^[0-9a-f]{12,}$/i.test(commit) ? commit.slice(0, 7) : commit;
 }
 
+/**
+ * Whether the Trial ran the three steps: the user's photo, Street View, the
+ * compass. Before pipeline 4.0.0 the compass was compared with a panorama.
+ */
+export const ranThreeSteps = (trial: Pick<Trial, "pipelineVersion">) =>
+  Number.parseInt(trial.pipelineVersion ?? "", 10) >= 4;
+
 /** Only data URLs are stored images; anything else is a placeholder. */
 export function storedImage(value: string | undefined): string | undefined {
   return value?.startsWith("data:") ? value : undefined;
@@ -102,6 +111,9 @@ export function noPanoramaReason(trial: Trial): string {
     trial.destinationDistanceMeters != null ? Math.round(trial.destinationDistanceMeters) : null;
   if (trial.testScenario === "question_routed") {
     return "Not a Last Meters Trial: the input was a question and was answered by the question flow.";
+  }
+  if (ranThreeSteps(trial)) {
+    return "Street View pictures are not saved. The steps in Modules B and C link to what the camera showed.";
   }
   if (trial.testScenario === "no_panorama") {
     return `No usable outdoor panorama was obtained (${trial.panoramaStatus || "unavailable"}). This can mean imagery was missing, rejected, or could not be validated; see the validation attempts.`;

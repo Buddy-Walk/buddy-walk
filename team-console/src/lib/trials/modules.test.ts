@@ -195,6 +195,132 @@ describe("buildModules", () => {
     expect(Object.values(modules).map((m) => m.durationMs)).toEqual([12, 19.9, 40, 2, 3]);
   });
 
+  describe("a Trial that ran the three steps", () => {
+    const threeSteps = (fields: Parameters<typeof trial>[0]) =>
+      buildModules(trial({ pipelineVersion: "4.0.0-three-steps", currentHeading: 200, ...fields }));
+    const statusesOf = (modules: ReturnType<typeof buildModules>) =>
+      Object.fromEntries(Object.entries(modules).map(([key, m]) => [key, m.status]));
+
+    it("shows the user's location, the entrance and the turn", () => {
+      const modules = threeSteps({
+        testScenario: "test_a_visible",
+        gpsAccuracyMeters: 7.6,
+        turnInstruction: "When you took the photo, the entrance of CVS was behind you.",
+        moduleTimingsMs: { currentViewMatch: 4000, destinationMatch: 5000 },
+        steps: [
+          step("destination_candidates"),
+          step("proximity_gate", { response: "NEAR: 30 meters" }),
+          step("city_plan", { response: "80 buildings and 95 door numbers" }),
+          step("photo_signs", { response: "{}" }),
+          step("destination_in_photo", { success: false, response: "{}", error: "Not in it." }),
+          step("store_entrance", { success: false, response: "{}", error: "Not here." }),
+          step("store_entrance", { response: "{}" }),
+          step("entrance_in_photo", { success: false, response: "{}", error: "Another door." }),
+          step("user_location", { response: "12 meters from the GPS position." }),
+          step("turn", { response: "TURN: 170 degrees" }),
+        ],
+      });
+
+      expect(statusesOf(modules)).toEqual({
+        step0: "pass",
+        moduleB: "pass",
+        moduleC: "pass",
+        moduleD: "pass",
+        moduleE: "pass",
+      });
+      expect(modules.step0.metrics.slice(2)).toEqual([
+        ["Approach Gate", "NEAR: 30 meters"],
+        ["Building entrances", "Not used (single map pin)"],
+        ["City street plan", "80 buildings and 95 door numbers"],
+      ]);
+      expect(modules.moduleB).toMatchObject({
+        durationMs: 4000,
+        metrics: [
+          ["Destination in the user's photo", "Not in it."],
+          ["Same entrance in Street View", "Another door."],
+          ["User's location", "12 meters from the GPS position."],
+          ["Phone compass", "200°"],
+        ],
+      });
+      expect(modules.moduleB.raw.map((s) => s.name)).toEqual([
+        "destination_in_photo",
+        "photo_signs",
+        "entrance_in_photo",
+        "user_location",
+      ]);
+      expect(modules.moduleC.metrics).toEqual([["Entrance", "Found"]]);
+      expect(modules.moduleC.raw).toHaveLength(2);
+      expect(modules.moduleD.metrics).toEqual([
+        ["GPS Accuracy", "8 m"],
+        ["Direction to the entrance minus the compass", "TURN: 170 degrees"],
+      ]);
+    });
+
+    it("does not count the ended entrance search against a Trial the photo answered", () => {
+      const modules = threeSteps({
+        testScenario: "test_a_photo",
+        turnInstruction: "When you took the photo, the entrance of CVS was straight ahead.",
+        steps: [
+          step("proximity_gate"),
+          step("store_entrance", { success: false, error: "Not here." }),
+          step("destination_in_photo"),
+        ],
+      });
+
+      expect(statusesOf(modules)).toEqual({
+        step0: "pass",
+        moduleB: "pass",
+        moduleC: "na",
+        moduleD: "na",
+        moduleE: "pass",
+      });
+      expect(modules.moduleB.metrics[0]).toEqual(["Destination in the user's photo", "Found"]);
+    });
+
+    it("counts the entrance search for a Trial that recognized the door in Street View", () => {
+      const modules = threeSteps({
+        testScenario: "test_a_photo",
+        turnInstruction: "When you took the photo, the entrance of CVS was straight ahead.",
+        steps: [
+          step("proximity_gate"),
+          step("destination_in_photo", { success: false, error: "Not in it." }),
+          step("store_entrance"),
+          step("entrance_in_photo"),
+        ],
+      });
+
+      expect(statusesOf(modules)).toEqual({
+        step0: "pass",
+        moduleB: "pass",
+        moduleC: "pass",
+        moduleD: "na",
+        moduleE: "pass",
+      });
+      expect(modules.moduleB.metrics[1]).toEqual(["Same entrance in Street View", "Found"]);
+    });
+
+    it("shows which steps gave no direction", () => {
+      const modules = threeSteps({
+        testScenario: "direction_unclear",
+        steps: [
+          step("proximity_gate"),
+          step("destination_in_photo", { success: false, error: "Not in it." }),
+          step("store_entrance", { success: false, error: "Not here." }),
+          step("user_location"),
+          step("turn", { success: false, response: "NO_TURN" }),
+        ],
+      });
+
+      expect(statusesOf(modules)).toEqual({
+        step0: "pass",
+        moduleB: "pass",
+        moduleC: "fail",
+        moduleD: "fail",
+        moduleE: "na",
+      });
+    });
+  });
+
   it("fails Modules B, C and D when the headings disagree and no search or fusion succeeded", () => {
     const modules = buildModules(
       trial({
