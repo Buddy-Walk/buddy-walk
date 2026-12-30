@@ -77,6 +77,18 @@ The browser never sees `ADMIN_TOKEN`.
 
 After changing `wrangler.jsonc`, run `bun run cf-typegen` to regenerate `worker-configuration.d.ts`.
 
+## Google Maps key
+
+A Trial's page shows the store entrance that Last Meters found, live from Google's [Maps Embed API](https://developers.google.com/maps/documentation/embed/get-started).
+That API is free but needs a key.
+Without one, the page only links to Google Maps.
+
+`VITE_GOOGLE_MAPS_EMBED_KEY` is not a secret: Vite builds it into the pages, so every browser that opens them gets it.
+Never use mobile/server's key for it.
+In the team's Google Cloud project, turn on the Maps Embed API and create a key that allows only that API, and only the websites `*.buddywalk.workers.dev/*`.
+Then add it in Cloudflare, in the Worker's **Settings** > **Build** > **Build variables and secrets**.
+Production and previews have it from their next build.
+
 ## Deploy
 
 Workers Builds deploys the `Buddy-Walk/buddy-walk` repo with `team-console` as the root directory.
