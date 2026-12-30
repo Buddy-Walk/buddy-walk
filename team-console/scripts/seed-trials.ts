@@ -12,6 +12,11 @@ export const SEEDED = {
   reviewedBeforeOutcomes: "6720f1c2a1b2c3d4e5f6071b",
   /** Best Buy Express, saved with values the console's schema no longer defines. */
   olderShape: "6720f1c2a1b2c3d4e5f6071c",
+  /** Levain Bakery, which found the entrance in Street View, with a retry that saw it from another camera. */
+  threeSteps: "6720f1c2a1b2c3d4e5f60722",
+  threeStepsRetry: "6720f1c2a1b2c3d4e5f60723",
+  /** Paper Source, which did not find the entrance. */
+  noEntrance: "6720f1c2a1b2c3d4e5f60724",
   // The ones below are unscored, and only e2e/reviews.spec.ts writes to them.
   /** Kohl's, with notes and a turn a quick score must keep. */
   quickScored: "6720f1c2a1b2c3d4e5f6071d",
@@ -57,6 +62,18 @@ const fullSteps = [
   step("target_store_match", { response: "storefront visible on tile 3" }),
   step("confidence_fusion", { response: "high" }),
   step("accessible_guidance", { response: "Red awning, glass doors" }),
+];
+
+const notSeen = { success: false, error: "Nothing in the pictures identifies the destination." };
+/** What pipeline 4.0.0 saves, with one entrance search for each camera. */
+const threeSteps = (...searches: Doc[]) => [
+  step("input_classification", { response: "destination" }),
+  step("destination_candidates", { response: "1 candidate" }),
+  step("proximity_gate", { response: "NEAR: 25 meters" }),
+  step("city_plan", { response: "80 buildings and 95 door numbers" }),
+  step("destination_in_photo", notSeen),
+  ...searches.map((search) => step("store_entrance", search)),
+  step("user_location", { response: "6 meters from the GPS position." }),
 ];
 
 const base: Doc = {
@@ -272,6 +289,46 @@ const cases: Doc[] = [
     placeCandidates: [{ address: "1 Broadway", types: "store" }],
     safetyReasons: ["low_light", 3],
     serverTs: at("2026-09-10T15:00:00Z"),
+  },
+  {
+    _id: id(SEEDED.threeSteps),
+    destination: "Levain Bakery",
+    destinationPlaceName: "Levain Bakery",
+    destinationPlaceAddress: "167 W 74th St",
+    pipelineVersion: "4.0.0-three-steps",
+    navigationMode: "exact",
+    testScenario: "test_a_visible",
+    userPhoto: image("slateblue"),
+    steps: [
+      ...threeSteps({ ...notSeen, panoId: "panoB" }, { panoId: "panoC", parsedHeading: 350 }),
+      step("turn", { response: "TURN: 90 degrees" }),
+    ],
+    turnInstruction:
+      "When you took the photo, the entrance of Levain Bakery was 90 degrees to your right.",
+    serverTs: at("2026-11-07T15:00:00Z"),
+  },
+  {
+    _id: id(SEEDED.threeStepsRetry),
+    retryOf: SEEDED.threeSteps,
+    runKind: "replay",
+    retryPanoramaMode: "fresh",
+    destination: "Levain Bakery",
+    destinationPlaceName: "Levain Bakery",
+    pipelineVersion: "4.0.0-three-steps",
+    navigationMode: "exact",
+    steps: threeSteps({ panoId: "panoD", parsedHeading: 170 }),
+    serverTs: at("2026-11-07T16:00:00Z"),
+  },
+  {
+    _id: id(SEEDED.noEntrance),
+    destination: "Paper Source",
+    destinationPlaceName: "Paper Source",
+    pipelineVersion: "4.0.0-three-steps",
+    navigationMode: "exact",
+    success: false,
+    error: "direction_unclear",
+    steps: threeSteps({ ...notSeen, panoId: "panoE" }),
+    serverTs: at("2026-11-07T17:00:00Z"),
   },
   {
     destination: "Whole Foods",

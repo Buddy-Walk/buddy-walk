@@ -29,6 +29,7 @@ const stepSchema = z.object({
   name: maybe(z.string()),
   prompt: maybe(z.string()),
   response: maybe(z.string()),
+  parsedHeading: maybe(z.number()),
   model: maybe(z.string()),
   success: maybe(z.boolean()),
   error: maybe(z.string()),

@@ -15,7 +15,8 @@ export default defineConfig({
   webServer: {
     command: "bun scripts/local-stack.ts",
     url: `http://localhost:${port}/trials`,
-    env: { PORT: String(port) },
+    // Any key shows the Street View frame; the tests answer for Google.
+    env: { PORT: String(port), VITE_GOOGLE_MAPS_EMBED_KEY: "e2e" },
     timeout: 180_000,
     // SIGTERM lets the stack stop mongod and mobile/server, which it runs in their own process groups.
     gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },

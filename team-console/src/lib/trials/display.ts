@@ -72,6 +72,10 @@ export function shortCommit(commit: string): string {
 export const ranThreeSteps = (trial: Pick<Trial, "pipelineVersion">) =>
   Number.parseInt(trial.pipelineVersion ?? "", 10) >= 4;
 
+/** Why a run that the question flow answered has no Street View. */
+export const ANSWERED_AS_QUESTION =
+  "Not a Last Meters Trial: the input was a question and was answered by the question flow.";
+
 /** Only data URLs are stored images; anything else is a placeholder. */
 export function storedImage(value: string | undefined): string | undefined {
   return value?.startsWith("data:") ? value : undefined;
@@ -109,12 +113,7 @@ export function resolvedDestination(trial: Trial): ResolvedDestination {
 export function noPanoramaReason(trial: Trial): string {
   const distance =
     trial.destinationDistanceMeters != null ? Math.round(trial.destinationDistanceMeters) : null;
-  if (trial.testScenario === "question_routed") {
-    return "Not a Last Meters Trial: the input was a question and was answered by the question flow.";
-  }
-  if (ranThreeSteps(trial)) {
-    return "Street View pictures are not saved. The steps in Modules B and C link to what the camera showed.";
-  }
+  if (trial.testScenario === "question_routed") return ANSWERED_AS_QUESTION;
   if (trial.testScenario === "no_panorama") {
     return `No usable outdoor panorama was obtained (${trial.panoramaStatus || "unavailable"}). This can mean imagery was missing, rejected, or could not be validated; see the validation attempts.`;
   }

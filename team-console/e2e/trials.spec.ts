@@ -97,6 +97,45 @@ test("a Trial with no saved panorama says why", async ({ page }) => {
   await expect(dialog.getByRole("img", { name: "Saved panorama" })).toHaveCount(0);
 });
 
+test("the entrance shows live beside the photo, and Close still returns to the list", async ({
+  page,
+}) => {
+  await page.route("https://www.google.com/maps/embed/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>Street View</p>" }),
+  );
+  await page.goto("/trials?includeRetries=true");
+  await page.locator(viewLink(SEEDED.threeSteps)).click();
+  const dialog = page.getByRole("dialog");
+  const entrance = dialog.getByTitle("Store entrance in Street View");
+  await expect(entrance).toHaveAttribute("src", /pano=panoC&heading=350/);
+  await expect(entrance.contentFrame().getByText("Street View")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open in Google Maps" })).toHaveAttribute(
+    "href",
+    /pano=panoC&heading=350/,
+  );
+  await expect(dialog.getByText("Saved panorama")).toHaveCount(0);
+
+  // The list has this run too, so the dialog changes in place. A new view must not add a step
+  // to the history that Close counts.
+  await dialog
+    .getByRole("region", { name: "Retry runs" })
+    .locator(`a[href^="/trials/${SEEDED.threeStepsRetry}"]`)
+    .click();
+  await expect(entrance).toHaveAttribute("src", /pano=panoD&heading=170/);
+  await expect(entrance.contentFrame().getByText("Street View")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expectList(page, "/trials?includeRetries=true");
+});
+
+test("a Trial without an entrance in Street View says why", async ({ page }) => {
+  await page.goto(`/trials/${SEEDED.noEntrance}`);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(
+    "Not found: the AI did not see the destination in Street View.",
+  );
+  await expect(dialog.getByTitle("Store entrance in Street View")).toHaveCount(0);
+});
+
 test("a Trial that doesn't exist says so", async ({ page }) => {
   await page.goto("/trials/000000000000000000000000");
   await expect(page.getByRole("dialog")).toContainText("Could not load this Trial (HTTP 404).");
