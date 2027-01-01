@@ -22,11 +22,23 @@ describe("entranceView", () => {
 });
 
 describe("noEntranceReason", () => {
+  const notInStreetView =
+    "Not found: the AI did not see the destination in Street View. The steps in Module C link to where it looked.";
+
+  it("is not needed when the photo gave the direction", () => {
+    const turnInstruction = "When you took the photo, the entrance of CVS was straight ahead.";
+    expect(noEntranceReason(trial({ steps: [notSeen, inPhoto], turnInstruction }))).toBe(
+      "Not needed: the user's photo already shows the entrance.",
+    );
+  });
+
   it.each([
-    [[notSeen, inPhoto], "Not needed: the user's photo already shows the destination."],
+    [[{ ...inPhoto, success: false }, notSeen], notInStreetView],
+    // The photo shows the store without its door, so the run needed Street View.
+    [[notSeen, inPhoto], notInStreetView],
     [
-      [{ ...inPhoto, success: false }, notSeen],
-      "Not found: the AI did not see the destination in Street View. The steps in Module C link to where it looked.",
+      [{ name: "google_entrance", success: false }, inPhoto],
+      "Not found: there was no Street View picture of the destination to look at.",
     ],
     [[], "The AI did not look for the entrance in Street View."],
   ])("explains %j", (steps, reason) => {

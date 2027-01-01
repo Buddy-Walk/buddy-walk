@@ -21,13 +21,18 @@ export function entranceView(trial: Pick<Trial, "steps">): EntranceView | undefi
 }
 
 /** Why a Trial without an entranceView has none. */
-export function noEntranceReason(trial: Pick<Trial, "steps" | "testScenario">): string {
+export function noEntranceReason(
+  trial: Pick<Trial, "steps" | "testScenario" | "turnInstruction">,
+): string {
   if (trial.testScenario === "question_routed") return ANSWERED_AS_QUESTION;
-  if (lastStep(trial, "destination_in_photo")?.success) {
-    return "Not needed: the user's photo already shows the destination.";
+  if (lastStep(trial, "destination_in_photo")?.success && trial.turnInstruction) {
+    return "Not needed: the user's photo already shows the entrance.";
   }
-  return lastStep(trial, "store_entrance")
-    ? "Not found: the AI did not see the destination in Street View. The steps in Module C link to where it looked."
+  if (lastStep(trial, "store_entrance")) {
+    return "Not found: the AI did not see the destination in Street View. The steps in Module C link to where it looked.";
+  }
+  return lastStep(trial, "google_entrance")
+    ? "Not found: there was no Street View picture of the destination to look at."
     : "The AI did not look for the entrance in Street View.";
 }
 
