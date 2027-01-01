@@ -11,7 +11,7 @@ import {
   upgradeReplayInput,
   type ReplayUpgrade,
 } from "../../server/utils/lastMetersReplay";
-import type { LastMetersSensors } from "../../src/utils/lastMetersSafety";
+import type { LastMetersSensors } from "../../src/utils/lastMetersSensors";
 
 const PHOTO = "data:image/jpeg;base64,BBBBBB";
 const RECEIVED_AT = 1_800_000_000_000;
@@ -95,19 +95,13 @@ test("assessReplay runs a current snapshot as recorded", () => {
   const assessment = assessReplay({
     replayInput: snapshot(),
     userPhoto: PHOTO,
-    panoId: "pano-1",
-    panoramaDate: "2019-05",
     testScenario: "test_a_visible",
   });
   assert.equal(assessment.status, "replayable");
   assert.equal(assessment.sourceVersion, REPLAY_INPUT_VERSION);
   assert.deepEqual(assessment.defaultsApplied, []);
   assert.deepEqual(assessment.input, snapshot());
-  assert.deepEqual(assessment.originalPanorama, {
-    available: true,
-    panoId: "pano-1",
-    panoramaDate: "2019-05",
-  });
+  assert.equal(assessment.originalPanorama.available, false, "Last Meters no longer uses a panorama around the user");
 });
 
 test("assessReplay reads the photo flag on rows loaded without images", () => {
@@ -121,9 +115,7 @@ test("logs written before snapshots are blocked: they never recorded sensors", (
   assert.equal(assessment.status, "not_replayable");
   assert.equal(assessment.sourceVersion, 0);
   assert.equal(assessment.incompatible, true);
-  assert.match(assessment.reason ?? "", /capture timestamps/);
-  assert.equal(assessment.originalPanorama.available, false);
-  assert.match(assessment.originalPanorama.reason ?? "", /pano ID/);
+  assert.match(assessment.reason ?? "", /when the phone read its location and compass/);
 });
 
 test("assessReplay prefers the stored snapshot over output fields on the row", () => {
@@ -153,7 +145,7 @@ test("assessReplay blocks trials with missing inputs, with a reason", () => {
 
   const noSensors = assessReplay({ replayInput: { ...snapshot(), sensors: undefined }, userPhoto: PHOTO });
   assert.equal(noSensors.status, "not_replayable");
-  assert.match(noSensors.reason ?? "", /capture timestamps/);
+  assert.match(noSensors.reason ?? "", /when the phone read its location and compass/);
 });
 
 test("assessReplay does not replay question-routed inputs", () => {

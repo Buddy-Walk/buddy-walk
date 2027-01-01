@@ -4,14 +4,15 @@ import { test, type TestContext } from "node:test";
 import axios from "axios";
 import express from "express";
 import sharp from "sharp";
-import { mountLastMeters } from "../../server/routes/lastMeters";
+import lastMetersRoute, { mountLastMeters } from "../../server/routes/lastMeters";
 import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
+import { LAST_METERS_PIPELINE_VERSION } from "../../server/utils/lastMetersReplay";
 
 // These mount Last Meters on a real Express app, the way the entry point
 // does, and call it over HTTP. Google and the upstream host are stand-ins,
 // so no test makes a paid or network call.
 
-const KEY_NAMES = ["OPENAI_API_KEY", "GOOGLE_MAPS_API_KEY", "GOOGLE_API_KEY", "ZERO_CONFIG", "UPSTREAM_API_ROOT"];
+const KEY_NAMES = ["OPENAI_API_KEY", "GOOGLE_MAPS_API_KEY", "GOOGLE_API_KEY", "ZERO_CONFIG", "UPSTREAM_API_ROOT", "RENDER_GIT_COMMIT"];
 
 /**
  * Runs one test with only these routing variables set, and restores them
@@ -115,4 +116,15 @@ test("a proxied request that cannot reach buddywalk.app still records which path
   assert.deepEqual(old, { ...current, testLogId: old.testLogId });
   assert.equal(await requestPathOf(current.testLogId), "/api/last-meters");
   assert.equal(await requestPathOf(old.testLogId), "/api/last-mile");
+});
+
+test("the deploy check says which version is live and whether it can answer", async (t) => {
+  onlyEnv(t, { OPENAI_API_KEY: "test-openai-key", GOOGLE_MAPS_API_KEY: "test-maps-key", RENDER_GIT_COMMIT: "live-commit" });
+  const app = express();
+  app.use("/api", lastMetersRoute);
+  const root = await listen(t, app);
+  const check = async () => (await fetch(`${root}/api/last-meters/review-status`)).json();
+  assert.deepEqual(await check(), { version: LAST_METERS_PIPELINE_VERSION, deployedCommit: "live-commit", enabled: true });
+  delete process.env.GOOGLE_MAPS_API_KEY;
+  assert.equal(((await check()) as { enabled: boolean }).enabled, false);
 });

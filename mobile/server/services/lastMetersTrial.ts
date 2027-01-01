@@ -1,39 +1,10 @@
 import { createLastMetersModuleTimer } from "../utils/lastMetersTiming";
 import type { textRequestBody } from "../types";
-import {
-  captureGpsFreshnessDiagnostics,
-  currentGpsAvailabilityDiagnostics,
-  gpsAccuracyDiagnostics,
-  missingCaptureMetadataFields,
-  turnedSinceCaptureDiagnostics,
-  RECAPTURE_MESSAGE,
-  type CaptureGpsFreshnessDiagnostics,
-  type CurrentGpsAvailabilityDiagnostics,
-  type GpsAccuracyDiagnostics,
-  type TurnedSinceCaptureDiagnostics,
-} from "../../src/utils/lastMetersSafety";
-import type { LastMetersGuidancePolicy, LastMetersGuidanceContext } from "../utils/lastMetersGuidancePolicy";
-import type { OrientationCorroborationDiagnostics, WalkingEvidence } from "../utils/lastMetersPolicy";
-import {
-  LAST_METERS_PIPELINE_VERSION,
-  buildReplayInput,
-  type LastMetersRequestInput,
-  type ReplayInput,
-} from "../utils/lastMetersReplay";
-import {
-  streetViewImageryAgeYears,
-  type compareCompassAndPanoramaHeadings,
-  type ExactModeGate,
-  type LastMetersConfidence,
-  type ConfidenceFusionDiagnostics,
-  type HeadingSourcesDisagreeDiagnostics,
-  type LastMetersTestScenario,
-} from "../utils/lastMetersNavigation";
+import { buildReplayInput, type LastMetersRequestInput, type ReplayInput } from "../utils/lastMetersReplay";
+import type { LastMetersTestScenario } from "../utils/lastMetersNavigation";
 import type { lastMetersTestStepInterface } from "../database/models/lastMetersTestLog";
 import type { LatLng } from "./googleMaps";
 import type { DestinationNotVerifiedError, VerifiedNearbyDestination } from "./verifiedDestination";
-import type { PanoramaAttempt } from "./outdoorPanoramaSelection";
-import type { processPanoramaTiles } from "./streetViewPanorama";
 import { compressUserPhoto, lastMetersTestLogService } from "./lastMetersTestLog";
 import type { LastMetersRunOptions, LastMetersRunResult } from "./lastMetersService";
 
@@ -44,81 +15,25 @@ export type StepResult<T> =
   | { kind: "ok"; value: T }
   | { kind: "exit"; respond: () => Promise<LastMetersRunResult> };
 
-/** Where guidance aims: the nearest listed building entrance, or else the Verified destination's map pin. */
-export interface GuidanceTarget {
+/** Google's own point for the Verified destination: the nearest building entrance it lists, or else the map pin. */
+export interface MapPoint {
   source: "places_pin" | "geocoding_entrance";
   location: LatLng;
-  /** From the user to `location`, so to the entrance once one is found, not to the map pin. */
+  /** From the user's GPS position. */
   distanceMeters: number;
-  /** Set when Google lists the building's outline. */
-  besideBuilding?: boolean;
-}
-
-/** The phone compass compared with the Verified destination's bearing from the user. */
-export interface HeadingAlignment {
-  destinationBearing: number;
-  differenceDegrees?: number;
-  aligned?: boolean;
-}
-
-/** How the proximity gate let a trial answer: exact panorama matching, or a far-away aligned or approach answer. */
-export type NavigationMode = "approach" | "exact" | "aligned";
-
-/** The destination-focused Street View photo, or why it was skipped. */
-export interface DestinationReference {
-  photo?: string;
-  date?: string;
-  status: string;
 }
 
 /** What a Last Meters run learned, one object per step's result. */
 export interface TrialFacts {
   /** The place name searched, after a question lead-in is removed. */
   destinationQuery: string;
-  navigationMode?: NavigationMode;
+  /** "approach" when the destination is too far for Last Meters. */
+  navigationMode?: "approach" | "exact";
   testScenario?: LastMetersTestScenario;
   verifiedDestination?: VerifiedNearbyDestination;
   /** What Google returned when no destination could be verified. */
   destinationNotVerified?: DestinationNotVerifiedError;
-  entrance?: GuidanceTarget;
-  headingAlignment?: HeadingAlignment;
-  gate?: ExactModeGate;
-  /** Every panorama tried; the run adds to it as it searches. */
-  panoramaValidation: PanoramaAttempt[];
-  panorama?: Pick<Awaited<ReturnType<typeof processPanoramaTiles>>, "metadata" | "tiles">;
-  /** The status saved when no panorama could be downloaded. */
-  missingPanoramaStatus?: string;
-  /** The panorama's tiles assembled into one image. */
-  panoramaPhoto?: string;
-  headingComparison?: ReturnType<typeof compareCompassAndPanoramaHeadings>;
-  /** The user's heading: the compared heading, then the guidance heading once the turn checks pass. */
-  currentHeading?: number;
-  destinationReference?: DestinationReference;
-  destinationReferenceUsed: boolean;
-  signText?: { text: string; matched: boolean };
-  panoramaTargetHeading?: number;
-  /** A heading conflict knows only that confidence is low. */
-  confidence?: Pick<LastMetersConfidence, "level"> & Partial<LastMetersConfidence>;
-  walkingEvidence: WalkingEvidence;
-  safetyReasons: string[];
-  /** Field names only when capture_metadata_missing fires; never coordinates or payloads. */
-  captureMetadataMissingFields?: string[];
-  /** Guidance policy version noted alongside metadata diagnostics. */
-  guidancePolicyVersion?: string;
-  /** Capture vs current GPS availability flags — never coordinate payloads. */
-  currentGpsAvailability?: CurrentGpsAvailabilityDiagnostics;
-  /** Ages/domains only when capture_gps_stale fires — never coordinates. */
-  captureGpsFreshness?: CaptureGpsFreshnessDiagnostics;
-  /** Expo-meter GPS accuracy diagnostics when gps_uncertain fires — never lat/lng. */
-  gpsAccuracy?: GpsAccuracyDiagnostics;
-  /** Angles/ages only — never lat/lng. Present when turned_since_capture withholds. */
-  turnedSinceCapture?: TurnedSinceCaptureDiagnostics;
-  /** Compass vs visual heading conflict diagnostics — never lat/lng. */
-  headingSourcesDisagree?: HeadingSourcesDisagreeDiagnostics;
-  /** Independent-evidence report for orientation (#75). */
-  orientationCorroboration?: OrientationCorroborationDiagnostics;
-  /** Confidence-fusion provenance (#78). */
-  confidenceFusion?: ConfidenceFusionDiagnostics;
+  mapPoint?: MapPoint;
 }
 
 /** How a run ended, saved alongside the facts. */
@@ -143,7 +58,6 @@ export class LastMetersTrial {
   private readonly request: LastMetersRequestInput;
   private readonly image: string;
   private readonly options: LastMetersRunOptions;
-  private readonly policy: LastMetersGuidancePolicy;
   private readonly replayInput: ReplayInput;
   private readonly steps: TrialStep[] = [];
   private readonly dataSources = new Set<string>();
@@ -154,7 +68,6 @@ export class LastMetersTrial {
     request: LastMetersRequestInput;
     image: string;
     options: LastMetersRunOptions;
-    policy: LastMetersGuidancePolicy;
   }) {
     this.request = input.request;
     this.image = input.image;
@@ -163,15 +76,8 @@ export class LastMetersTrial {
     this.moduleTimer = createLastMetersModuleTimer(undefined, onProgress
       ? module => onProgress({ type: "module_started", module })
       : undefined);
-    this.policy = input.policy;
     this.replayInput = input.options.retry?.replayInput ?? buildReplayInput(input.request, input.image, this.startedAt);
-    this.facts = {
-      destinationQuery: input.request.destination,
-      panoramaValidation: [],
-      destinationReferenceUsed: false,
-      walkingEvidence: { verified: false, reason: "walking_route_not_checked" },
-      safetyReasons: [],
-    };
+    this.facts = { destinationQuery: input.request.destination };
   }
 
   /** Names the stage for the 502 message. */
@@ -189,91 +95,28 @@ export class LastMetersTrial {
     this.dataSources.add(name);
   }
 
-  /** Records whole objects, e.g. { verifiedDestination }, { panorama }. */
+  /** Records whole objects, e.g. { verifiedDestination }. */
   note(facts: Partial<TrialFacts>): void {
     this.facts = { ...this.facts, ...facts };
   }
 
-  /** The guidance policy's message for a withheld turn, given what the run has learned. */
-  withheldMessage(reasons: string[], message: string): string {
-    return this.policy.withheldMessage(reasons, message, this.row());
-  }
-
   /** Ends the run with an answer; mode and scenario come from the noted facts. */
-  async answer(
-    body: Record<string, unknown>,
-    outcome: TrialOutcome,
-    reviewPanorama?: (testLogId: string | undefined) => Promise<void>,
-  ): Promise<LastMetersRunResult> {
+  async answer(body: Record<string, unknown>, outcome: TrialOutcome): Promise<LastMetersRunResult> {
     const testLogId = await this.record(outcome);
-    return this.respond(200, {
-      output: outcome.finalOutput,
-      testLogId,
-      mode: this.facts.navigationMode,
-      testScenario: this.facts.testScenario,
-      ...body,
-    }, testLogId, reviewPanorama?.(testLogId));
-  }
-
-  /**
-   * Ends the run without a precise turn, saying why in the guidance policy's words.
-   * `evaluatedAt` must be the same clock the safety gate used when producing
-   * `capture_gps_stale` (safetyNow / replay time), not a later wall clock.
-   */
-  async withhold(
-    reasons: string[],
-    message = RECAPTURE_MESSAGE,
-    options?: { evaluatedAt?: number },
-  ): Promise<LastMetersRunResult> {
-    const safetyReasons = [...new Set(reasons)];
-    // Field names / availability / freshness flags only — never coordinates or raw payloads.
-    const evaluatedAt = options?.evaluatedAt ?? this.startedAt;
-    const captureMetadataMissingFields = safetyReasons.includes("capture_metadata_missing")
-      ? missingCaptureMetadataFields(this.request.sensors)
-      : undefined;
-    const currentGpsAvailability = safetyReasons.includes("current_gps_unavailable")
-      ? currentGpsAvailabilityDiagnostics(
-          this.request.sensors,
-          { lat: this.request.lat, lng: this.request.lng },
-          this.options.retry?.replayInput.receivedAt ?? this.startedAt,
-        )
-      : undefined;
-    const captureGpsFreshness = safetyReasons.includes("capture_gps_stale") && this.request.sensors
-      ? captureGpsFreshnessDiagnostics(this.request.sensors, evaluatedAt)
-      : undefined;
-    const gpsAccuracy = safetyReasons.includes("gps_uncertain")
-      ? gpsAccuracyDiagnostics(
-          this.request.gpsAccuracyMeters,
-          this.request.sensors?.latestPosition?.accuracy,
-          this.facts.entrance?.distanceMeters,
-        )
-      : undefined;
-    const turnedSinceCapture = safetyReasons.includes("turned_since_capture")
-      ? turnedSinceCaptureDiagnostics(
-          this.request.deviceHeading,
-          this.request.sensors,
-          options?.evaluatedAt ?? this.startedAt,
-        )
-      : undefined;
-    this.note({
-      safetyReasons,
-      ...(captureMetadataMissingFields
-        ? {
-            captureMetadataMissingFields,
-            guidancePolicyVersion: this.policy.version,
-          }
-        : {}),
-      ...(currentGpsAvailability ? { currentGpsAvailability } : {}),
-      ...(captureGpsFreshness ? { captureGpsFreshness } : {}),
-      ...(gpsAccuracy?.reason ? { gpsAccuracy } : {}),
-      ...(turnedSinceCapture?.reason ? { turnedSinceCapture } : {}),
-    });
-    const output = this.withheldMessage(safetyReasons, message);
-    this.step({ name: "turn_safety_gate", prompt: "Require sufficient evidence before any precise turn.",
-      response: safetyReasons.join("; "), model: "deterministic-safety-policy", success: false });
-    const testLogId = await this.record({ finalOutput: output, success: false, error: "turn_withheld" });
-    return this.respond(200, { output, testLogId, warning: "turn_withheld", safetyReasons,
-      guidanceKind: "withheld", targetHeading: null, pipelineVersion: LAST_METERS_PIPELINE_VERSION }, testLogId);
+    return {
+      kind: "response", status: 200, testLogId,
+      body: {
+        output: outcome.finalOutput,
+        testLogId,
+        mode: this.facts.navigationMode,
+        testScenario: this.facts.testScenario,
+        // Earlier iOS builds check their sensors before a turn and then ask for a new photo. These two fields
+        // make them read the output as it is.
+        guidanceKind: "withheld",
+        targetHeading: null,
+        ...body,
+      },
+    };
   }
 
   /** Ends the run with a 502 naming the stage that failed. */
@@ -297,7 +140,7 @@ export class LastMetersTrial {
       success: false,
       error: error?.message ?? "Last meters calculation failed.",
     });
-    return this.respond(502, { error: clientError }, testLogId);
+    return { kind: "response", status: 502, body: { error: clientError }, testLogId };
   }
 
   /** Ends the run by handing a question to the Question service. */
@@ -307,15 +150,6 @@ export class LastMetersTrial {
       success: true,
     });
     return { kind: "question", testLogId, textRequest };
-  }
-
-  private respond(
-    status: number,
-    body: Record<string, unknown>,
-    testLogId: string | undefined,
-    reviewPanorama?: Promise<void>,
-  ): LastMetersRunResult {
-    return { kind: "response", status, body, testLogId, reviewPanorama };
   }
 
   private async record(outcome: TrialOutcome): Promise<string | undefined> {
@@ -343,83 +177,35 @@ export class LastMetersTrial {
   }
 
   /** The flat saved row, built from the noted facts. */
-  private row(): TrialRow & LastMetersGuidanceContext {
+  private row(): TrialRow {
     const { request, facts } = this;
     const place = facts.verifiedDestination;
-    const metadata = facts.panorama?.metadata;
-    const comparison = facts.headingComparison;
-    const entrance = facts.entrance;
-    const listedEntrance = entrance?.source === "geocoding_entrance" ? entrance.location : undefined;
+    const { source, location, distanceMeters } = facts.mapPoint ?? {};
     return {
       replayInput: this.replayInput,
-      safetyReasons: facts.safetyReasons,
-      ...(facts.captureMetadataMissingFields
-        ? { captureMetadataMissingFields: facts.captureMetadataMissingFields }
-        : {}),
-      ...(facts.guidancePolicyVersion
-        ? { guidancePolicyVersion: facts.guidancePolicyVersion }
-        : {}),
-      ...(facts.currentGpsAvailability ? { currentGpsAvailability: facts.currentGpsAvailability } : {}),
-      ...(facts.captureGpsFreshness ? { captureGpsFreshness: facts.captureGpsFreshness } : {}),
-      ...(facts.gpsAccuracy ? { gpsAccuracy: facts.gpsAccuracy } : {}),
-      ...(facts.turnedSinceCapture ? { turnedSinceCapture: facts.turnedSinceCapture } : {}),
-      ...(facts.headingSourcesDisagree ? { headingSourcesDisagree: facts.headingSourcesDisagree } : {}),
-      ...(facts.orientationCorroboration ? { orientationCorroboration: facts.orientationCorroboration } : {}),
-      ...(facts.confidenceFusion ? { confidenceFusion: facts.confidenceFusion } : {}),
-      walkingEvidence: facts.walkingEvidence,
-      panoramaTargetHeading: facts.panoramaTargetHeading,
-      confidenceMethod: "heuristic-not-calibrated",
       destination: request.destination,
       destinationQuery: facts.destinationQuery,
       lat: request.lat,
       lng: request.lng,
-      panoramaPhoto: facts.panoramaPhoto,
-      panoramaDate: metadata?.date,
-      panoramaStatus: metadata?.status ?? facts.missingPanoramaStatus,
-      panoramaValidation: facts.panoramaValidation,
-      panoramaSource: facts.panoramaPhoto ? "pipeline" : undefined,
-      panoId: metadata?.pano_id,
-      panoramaCopyright: metadata?.copyright,
-      panoramaAgeYears: metadata ? streetViewImageryAgeYears(metadata.date) : undefined,
-      panoramaHeadings: facts.panorama?.tiles.map(tile => tile.heading) ?? [],
+      panoramaHeadings: [],
       placeCandidates: place?.placeCandidates ?? facts.destinationNotVerified?.placeCandidates,
       placesSearches: place?.placesSearches ?? facts.destinationNotVerified?.placesSearches,
-      gpsAllowanceMeters: facts.gate?.allowanceMeters,
-      exactGateWidened: facts.gate?.widened,
-      entranceSource: entrance?.source,
-      entranceLat: listedEntrance?.lat,
-      entranceLng: listedEntrance?.lng,
-      besideBuilding: entrance?.besideBuilding,
+      entranceSource: source,
+      ...(source === "geocoding_entrance" && { entranceLat: location?.lat, entranceLng: location?.lng }),
       destinationOpenNow: place?.openNow,
       destinationBusinessStatus: place?.businessStatus,
-      signText: facts.signText?.text,
-      signTextMatched: facts.signText?.matched,
       dataSources: [...this.dataSources],
-      destinationPhoto: facts.destinationReference?.photo,
-      destinationPhotoDate: facts.destinationReference?.date,
-      destinationPhotoStatus: facts.destinationReference?.status,
       destinationPlaceName: place?.placeName,
       destinationPlaceAddress: place?.placeAddress,
       destinationTypes: place?.types ?? [],
-      destinationDistanceMeters: entrance?.distanceMeters ?? place?.distanceMeters,
+      destinationDistanceMeters: distanceMeters ?? place?.distanceMeters,
       gpsAccuracyMeters: request.gpsAccuracyMeters,
       compassAccuracyLevel: request.compassAccuracyLevel,
-      destinationBearing: facts.headingAlignment?.destinationBearing,
       deviceHeading: request.deviceHeading,
-      headingDifferenceDegrees: facts.headingAlignment?.differenceDegrees,
-      headingAligned: facts.headingAlignment?.aligned,
-      compassHeading: comparison?.compassHeading ?? undefined,
-      panoramaMatchedHeading: comparison?.panoramaMatchedHeading ?? undefined,
-      headingComparisonDifference: comparison?.differenceDegrees,
-      headingComparisonAgrees: comparison?.agrees,
-      confidenceScore: facts.confidence?.score,
-      confidenceLevel: facts.confidence?.level,
-      confidenceReasons: facts.confidence?.reasons,
-      destinationReferenceUsed: facts.destinationReferenceUsed,
+      currentHeading: request.deviceHeading,
       navigationMode: facts.navigationMode,
       testScenario: facts.testScenario,
-      currentHeading: facts.currentHeading,
-      steps: this.steps,
+      steps: [...this.steps],
       latencyMs: Date.now() - this.startedAt,
     };
   }

@@ -3,6 +3,7 @@ import test from "node:test";
 import { LastMetersTestLogController } from "../../server/controllers/lastMetersTestLog";
 import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
 import model from "../../server/database/models/lastMetersTestLog";
+import { summarizeFieldEvaluation } from "../../server/utils/lastMetersEvaluation";
 
 function response() {
   return { code: 200, body: undefined as any, status(code: number) { this.code = code; return this; }, json(body: any) { this.body = body; return this; } };
@@ -41,4 +42,24 @@ test("trial detail opts into saved Street View blobs without changing list behav
   assert.deepEqual(requested, { includeStreetView: true });
   assert.equal(res.body.data.panoramaPhoto, photo);
   assert.equal(res.body.data.destinationPhoto, photo);
+});
+
+test("evaluation separates versions, excludes replays and does not infer field success", () => {
+  const base = { serverTs: new Date("2026-10-07"), destination: "Citi", pipelineVersion: "v3" };
+  const result = summarizeFieldEvaluation([
+    { ...base, reviewOutcome: "got_there", turnCorrectness: "wrong", entranceCorrectness: "correct" },
+    { ...base, reviewOutcome: "needed_retake", turnCorrectness: "no_turn_given" }, base,
+    { ...base, runKind: "replay", reviewOutcome: "got_there" },
+    { ...base, pipelineVersion: "v2", reviewOutcome: "would_not_get_there" },
+  ]);
+  assert.equal(result.replayCount, 1);
+  const group = result.groups.find(g => g.pipelineVersion === "v3")!;
+  assert.equal(group.week, "2026-10-05");
+  assert.equal(group.trials, 3);
+  assert.equal(group.unscored, 1);
+  assert.equal(group.successRate, 0.5);
+  assert.equal(group.wrongTurnRate, 1);
+  assert.equal(group.wrongEntranceRate, 0);
+  assert.equal(summarizeFieldEvaluation([{}]).groups[0].successRate, null);
+  assert.equal(summarizeFieldEvaluation([{}]).groups[0].week, "unknown");
 });

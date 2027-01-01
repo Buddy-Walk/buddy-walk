@@ -22,6 +22,16 @@ export async function geocodeCoordinates(latitude: number, longitude: number) {
   }
 }
 
+/** The entrances that Google prefers for a place, or none. The key needs "Places API (New)". */
+export async function preferredEntrances(placeId: string): Promise<LatLng[]> {
+  const { data } = await axios.get<{ entrances?: { location?: { latitude: number; longitude: number }; tags?: string[] }[] }>(
+    `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+    { headers: { "X-Goog-Api-Key": getGoogleMapsApiKey(), "X-Goog-FieldMask": "entrances" }, timeout: 5_000 },
+  );
+  return (data.entrances ?? []).flatMap(({ location, tags }) =>
+    location && tags?.includes("PREFERRED") ? [{ lat: location.latitude, lng: location.longitude }] : []);
+}
+
 // streetview-heading.ts
 
 // --- 1. Type Definitions ---

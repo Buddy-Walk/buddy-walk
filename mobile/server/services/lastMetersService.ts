@@ -1,22 +1,28 @@
 import { textRequestBody, AppContext } from "../types";
 import dotenv from "dotenv";
 import type { LastMetersProgressEvent } from "../../src/utils/lastMetersProgress";
-import { strictLastMetersGuidancePolicy, type LastMetersGuidancePolicy } from "../utils/lastMetersGuidancePolicy";
+import { LAST_METERS_EXACT_RADIUS_METERS } from "../utils/lastMetersNavigation";
+import { emptyCityPlan, loadCityPlan, toPoint, type CityPlan } from "../utils/cityPlan";
 import type { LastMetersRequestInput, ReplayInput } from "../utils/lastMetersReplay";
 import type { RetryPanoramaMode } from "../database/models/lastMetersTestLog";
 import type { LastMetersPath } from "../config/lastMetersPaths";
-import type { StreetViewMetadata } from "./streetViewPanorama";
+import type { LatLng } from "./googleMaps";
 import { OpenAIQuestionService } from "./openAIQuestionService";
 import { LastMetersTrial } from "./lastMetersTrial";
 import { classifyInput } from "./lastMetersInputClassification";
-import { findEntrance, verifyDestination } from "./lastMetersDestination";
-import { passProximityGate } from "./lastMetersProximityGate";
-import { matchPanoramaHeadings, startPanoramaSearch } from "./lastMetersPanoramaMatching";
-import { decideTurn, TURN_NOT_VERIFIED_MESSAGE } from "./lastMetersTurnDecision";
-import { composeGuidance } from "./lastMetersGuidance";
-import type { OcclusionOptions } from "./lastMetersEntranceAssessment";
-import { RECAPTURE_MESSAGE } from "../../src/utils/lastMetersSafety";
+import { findMapPoint, verifyDestination } from "./lastMetersDestination";
+import { findStoreEntrance } from "./lastMetersEntranceView";
+import { answerFromPhoto, answerTooFar, answerTurn, answerUnclear } from "./lastMetersGuidance";
+import { comparePhoto } from "./lastMetersPhotoComparison";
+import { cutPhoto } from "./lastMetersPhotoParts";
+import { searchPhoto } from "./lastMetersPhotoSearch";
+import { doorNumberLandmarks, readSigns } from "./lastMetersSigns";
+import { decideTurn, logTurn } from "./lastMetersTurn";
+import { locateUser, logUserLocation } from "./lastMetersUserPosition";
 dotenv.config();
+
+/** For a phone that does not say how accurate its GPS is. */
+const USUAL_GPS_ACCURACY_METERS = 20;
 
 export class LastMetersService {
   /** Answers Last Meters inputs that turn out to be Questions. */
@@ -24,12 +30,6 @@ export class LastMetersService {
     private readonly questionService: Pick<OpenAIQuestionService, "textRequest"> = new OpenAIQuestionService(),
   ) {}
 
-  /** Use the existing policy by default; a mobile subclass can choose its own field-only policy. */
-  protected lastMetersGuidancePolicy(_options: LastMetersRunOptions): LastMetersGuidancePolicy {
-    return strictLastMetersGuidancePolicy;
-  }
-
-  // --- LAST METERS NAVIGATION PIPELINE ---
   /** Runs Last Meters for an app request and sends the answer. */
   async lastMetersRequest(
     ctx: AppContext,
@@ -50,130 +50,113 @@ export class LastMetersService {
   }
 
   /**
-   * The Last Meters pipeline. Records the trial and returns the answer
-   * instead of sending it, so dashboard retries can replay a past trial.
+   * The Last Meters pipeline, in three steps: the user's photo, Street View,
+   * the compass. See docs/adr/0006-last-meters-finds-the-direction-in-three-steps.md.
+   * Records the Trial and returns the answer instead of sending it, so retries
+   * from the Team console can replay a past Trial.
    */
   async runLastMeters(
     request: LastMetersRequestInput,
     image: string,
     options: LastMetersRunOptions = {},
   ): Promise<LastMetersRunResult> {
-    const guidancePolicy = this.lastMetersGuidancePolicy(options);
-    const { lat, lng, deviceHeading, gpsAccuracyMeters, sensors } = request;
-    const { retry, pinnedPanorama } = options;
-    // Server-only opt-in. No authorized historical provider is configured by default.
-    const occlusion = options.occlusion ?? (process.env.LAST_METERS_OCCLUSION_AWARE === "true" ? {} : undefined);
-    const trial = new LastMetersTrial({ request, image, options, policy: guidancePolicy });
-    // A retry keeps the original's snapshot and judges sensor freshness as of
-    // the original request.
-    const evaluationTime = retry?.replayInput.receivedAt ?? trial.startedAt;
-    const guidanceHeading = guidancePolicy.guidanceHeading(request, evaluationTime);
-    const safetyNow = () => evaluationTime + Date.now() - trial.startedAt;
+    const { deviceHeading: heading } = request;
+    const trial = new LastMetersTrial({ request, image, options });
+    const preCheck = <T>(work: () => Promise<T>) => trial.moduleTimer.time("preCheck", work);
+    // Ends the entrance search when the run is over before it.
+    const over = new AbortController();
 
-    // Keep classification and initial sensor exits outside the main failure handler.
-    // Both pre-check stretches accumulate under one business name.
-    const input = await trial.moduleTimer.time("preCheck", async () => {
-      if (guidancePolicy.version) trial.step({
-        name: "mobile_guidance_policy", prompt: "Analyze the capture before applying turn-only prerequisites.",
-        response: guidancePolicy.version, model: "mobile-field-policy", success: true,
-      });
-      const initialEvaluatedAt = safetyNow();
-      const initialSensorReasons = guidancePolicy.initialSensorReasons(
-        sensors, { lat, lng }, deviceHeading, gpsAccuracyMeters, initialEvaluatedAt,
-      );
-      if (initialSensorReasons.length) {
-        return {
-          kind: "exit" as const,
-          respond: () => trial.withhold(initialSensorReasons, RECAPTURE_MESSAGE, { evaluatedAt: initialEvaluatedAt }),
-        };
-      }
-
+    // Outside the failure handler: an error here is not saved as a Trial.
+    const input = await preCheck(() => {
       logRequest(request, image);
       return classifyInput(trial, request, image);
     });
     if (input.kind === "exit") return input.respond();
-    const destinationQuery = input.value;
 
     try {
-      const prepared = await trial.moduleTimer.time("preCheck", async () => {
-        const destinationResult = await verifyDestination(trial, request, destinationQuery);
-        if (destinationResult.kind === "exit") return destinationResult;
-        const place = destinationResult.value;
+      // The longest download, so it starts first.
+      const planLoading = loadPlan(trial, request);
+      const destination = await preCheck(() => verifyDestination(trial, request, input.value));
+      if (destination.kind === "exit") return await destination.respond();
+      const place = destination.value;
+      const { mapPoint, closedNotice } = await preCheck(() => findMapPoint(trial, request, place));
+      const isNear = mapPoint.distanceMeters <= LAST_METERS_EXACT_RADIUS_METERS;
+      trial.stage("photo and entrance search");
 
-        const panoramaSearch = startPanoramaSearch(trial, { lat, lng }, pinnedPanorama, occlusion !== undefined);
-        const { entrance, closedNotice } = await findEntrance(trial, request, place);
-        const proximity = await passProximityGate(trial, {
-          request, destinationQuery, place, entrance, closedNotice,
-          firstPanorama: panoramaSearch.first, analysisGate: guidancePolicy.analysisGate,
-        });
-        if (proximity.kind === "exit") return proximity;
-        return { kind: "ok" as const, value: {
-          place, panoramaSearch, entrance, closedNotice, destinationBearing: proximity.value.headingAlignment.destinationBearing,
-        } };
+      // Step 1, the photo: is the store in it, and which signs? The first half of step 2, the store's entrance,
+      // does not need the photo, so both run at once.
+      const searchEntrance = () => trial.moduleTimer.time("destinationMatch", async () =>
+        findStoreEntrance(trial, await planLoading, place, mapPoint.location, over.signal));
+      const entranceSearch = isNear ? searchEntrance() : undefined;
+      entranceSearch?.catch(() => {}); // Nobody waits for it when the photo already shows the door.
+      const { images, sighting, signs } = await trial.moduleTimer.time("currentViewMatch", async () => {
+        const images = await cutPhoto(image);
+        const [sighting, signs] = await Promise.all([searchPhoto(trial, images, place), readSigns(trial, images)]);
+        return { images, sighting, signs };
       });
-      if (prepared.kind === "exit") return await prepared.respond();
-      const { place, panoramaSearch, entrance, closedNotice, destinationBearing } = prepared.value;
+      if (sighting?.doorSeen) return await answerFromPhoto(trial, place, sighting, closedNotice, heading);
+      if (!sighting && !isNear) return await answerTooFar(trial, place, mapPoint.distanceMeters, closedNotice);
 
-      const matching = await matchPanoramaHeadings(trial, {
-        request, image, destinationQuery, place, entrance, closedNotice, search: panoramaSearch, occlusion,
+      // Step 2, Street View: the entrance. When it does not show the store either, any direction would be a guess.
+      const [plan, entrance] = await Promise.all([planLoading, entranceSearch ?? searchEntrance()]);
+      if (!entrance) return await answerUnclear(trial, place, "no_entrance", closedNotice);
+      trial.source("street_view_panorama");
+      // A photo that does not name the store can still show the same front as Street View.
+      const seen = sighting ?? await trial.moduleTimer.time("currentViewMatch", () =>
+        comparePhoto(trial, images, place, entrance.camera, entrance.point));
+      if (seen) return await answerFromPhoto(trial, place, seen, closedNotice, heading);
+
+      // The photo shows something else, so the user's location comes from the GPS, the walls and the door numbers in the photo.
+      if (heading === undefined) return await answerUnclear(trial, place, "no_compass", closedNotice);
+      const phone = { point: toPoint(plan.middle, request), accuracyMeters: request.gpsAccuracyMeters ?? USUAL_GPS_ACCURACY_METERS, heading };
+      trial.source("phone_gps");
+      trial.source("phone_compass");
+      const spots = await trial.moduleTimer.time("currentViewMatch", async () => {
+        const landmarks = doorNumberLandmarks(plan, phone.point, signs);
+        const spots = locateUser(plan, phone, landmarks);
+        logUserLocation(trial, plan, phone, landmarks, spots);
+        return spots;
       });
-      if (matching.kind === "exit") return await matching.respond();
-      const headings = matching.value;
 
-      // Capture evaluation time when sensorReasons runs (after walking-route await),
-      // not before decideTurn starts — otherwise a slow route lookup understates age.
-      // Mobile policy freezes capture freshness at evaluationTime (receipt); strict
-      // uses the live safetyNow. Diagnostics must use the same clock the gate used.
-      const captureDiagnosticsAt = (liveAt: number) =>
-        guidancePolicy.version ? evaluationTime : liveAt;
-      let turnEvaluatedAt = safetyNow();
-      const turn = await trial.moduleTimer.time("turnDecision", () => decideTurn(trial, {
-        request, entrance, headings, guidanceHeading, turnReasons: guidancePolicy.turnReasons,
-        sensorReasons: () => {
-          turnEvaluatedAt = safetyNow();
-          return guidancePolicy.turnSensorReasons(
-            sensors, { lat, lng }, deviceHeading, gpsAccuracyMeters, turnEvaluatedAt, evaluationTime,
-            entrance.distanceMeters,
-          );
-        },
-      }));
-      if (turn.kind === "withhold") {
-        return await trial.withhold(turn.reasons, TURN_NOT_VERIFIED_MESSAGE, {
-          evaluatedAt: captureDiagnosticsAt(turnEvaluatedAt),
-        });
-      }
-      const { turnHeading, confidence, walkingEvidence } = turn;
-
-      const { turnInstruction, finalOutput } = await trial.moduleTimer.time("guidance", () => composeGuidance(trial, {
-        request, image, place, entrance, destinationBearing, turnHeading, walkingEvidence,
-        reference: headings.reference, panoramaDate: headings.panorama.metadata.date, closedNotice, policy: guidancePolicy,
-      }));
-
-      const lateEvaluatedAt = safetyNow();
-      const lateReasons = guidancePolicy.turnSensorReasons(
-        sensors, { lat, lng }, deviceHeading, gpsAccuracyMeters, lateEvaluatedAt, evaluationTime,
-        entrance.distanceMeters,
-      );
-      if (lateReasons.length) {
-        return await trial.withhold(lateReasons, RECAPTURE_MESSAGE, {
-          evaluatedAt: captureDiagnosticsAt(lateEvaluatedAt),
-        });
-      }
-      return await trial.answer({
-        currentHeading: turnHeading,
-        targetHeading: destinationBearing,
-        confidenceLevel: confidence.level,
-        confidenceScore: confidence.score,
-      }, {
-        finalOutput,
-        success: true,
-        targetHeading: destinationBearing,
-        turnInstruction,
+      // Step 3, the compass: the turn from where the phone points to the entrance.
+      const turn = await trial.moduleTimer.time("turnDecision", async () => {
+        const turn = decideTurn(plan, spots, entrance, heading);
+        logTurn(trial, turn, entrance);
+        return turn;
       });
+      return turn.degrees === null
+        ? await answerUnclear(trial, place, turn, closedNotice)
+        : await answerTurn(trial, place, { ...turn, degrees: turn.degrees }, entrance.source === "street_view_door", closedNotice, heading);
     } catch (error) {
       return trial.fail(error);
+    } finally {
+      over.abort();
     }
   }
+}
+
+/** The city's street plan around the user. Without it a direction needs the store's door in the photo, or a picture of the store at the entrance that Google lists. */
+async function loadPlan(trial: LastMetersTrial, position: LatLng): Promise<CityPlan> {
+  const startedAt = Date.now();
+  let plan = emptyCityPlan(position);
+  let error: string | undefined;
+  try {
+    plan = await loadCityPlan(position);
+    if (!plan.doors.length) error = "The city's street plan has no door numbers here.";
+    else trial.source("nyc_street_plan");
+  } catch (caught) {
+    error = caught instanceof Error ? caught.message : "The city's street plan could not be loaded.";
+  }
+  trial.step({
+    name: "city_plan",
+    prompt: "New York City's street plan around the user: streets, building outlines and door numbers.",
+    response: `${plan.outlines.length} buildings and ${plan.doors.length} door numbers`,
+    model: "nyc-open-data",
+    success: error === undefined,
+    error,
+    durationMs: Date.now() - startedAt,
+  });
+  return plan;
 }
 
 function logRequest(request: LastMetersRequestInput, image: string): void {
@@ -190,14 +173,6 @@ function logRequest(request: LastMetersRequestInput, image: string): void {
 export interface LastMetersRunOptions {
   /** Optional request-scoped observer, used only by the streaming HTTP response. */
   onProgress?: (event: LastMetersProgressEvent) => void;
-  /** Experimental, internal configuration; never populated from the request body. */
-  occlusion?: OcclusionOptions;
-  /**
-   * Use this user-position panorama instead of searching for one. The caller
-   * has already checked it with fetchStreetViewPanoramaById, so the pipeline
-   * does not look it up again.
-   */
-  pinnedPanorama?: StreetViewMetadata;
   /** Set for dashboard retries: link the log to the original, reuse its photo. */
   retry?: {
     retryOf: string;
@@ -216,8 +191,6 @@ export type LastMetersRunResult =
       status: number;
       body: Record<string, unknown>;
       testLogId?: string;
-      /** Settles once a review-only panorama is attached to the log. */
-      reviewPanorama?: Promise<void>;
     }
   | {
       /** The input was a question; the caller answers it with textRequest. */

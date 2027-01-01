@@ -8,7 +8,6 @@ import { rowId } from "../utils/lastMetersTestRow";
 import { lastMetersRetryRunService, withRenewedLease, type RetryRun } from "./lastMetersRetryRuns";
 import { lastMetersTestLogService, type LastMetersTestSummary } from "./lastMetersTestLog";
 import { LastMetersService } from "./lastMetersService";
-import { fetchStreetViewPanoramaById, type StreetViewMetadata } from "./streetViewPanorama";
 
 /**
  * A retry that could not run; status is the HTTP status to answer with, and
@@ -56,7 +55,6 @@ export class RetryLimiter {
 /** The paid outside calls a retry makes; tests pass stand-ins for these. */
 export interface RetryDependencies {
   runLastMeters: LastMetersService["runLastMeters"];
-  fetchPanoramaById: typeof fetchStreetViewPanoramaById;
   limiter: RetryLimiter;
   runs: Pick<typeof lastMetersRetryRunService, "find" | "claim" | "renew" | "finish">;
   /** How long a retry may run before it is given up; see RETRY_MAX_RUN_MS. */
@@ -73,7 +71,6 @@ export const RETRY_MAX_RUN_MS = 10 * 60_000;
 const pipeline = new LastMetersService();
 const realDependencies: RetryDependencies = {
   runLastMeters: (request, image, options) => pipeline.runLastMeters(request, image, options),
-  fetchPanoramaById: fetchStreetViewPanoramaById,
   limiter: new RetryLimiter(),
   runs: lastMetersRetryRunService,
   maxRunMs: RETRY_MAX_RUN_MS,
@@ -198,8 +195,9 @@ async function resultOfRun(run: RetryRun, request: RetryRequest): Promise<RetryR
 
 /**
  * Re-runs a past trial through the current pipeline and saves the result as
- * a new log linked to the original. Fresh mode searches for a panorama
- * exactly as a field test would; original mode pins the original's panorama.
+ * a new log linked to the original. It runs exactly as a field test would.
+ * Original mode, which kept the original's panorama, is refused: Last Meters
+ * no longer uses a panorama around the user.
  *
  * Idempotent per key: a key that already ran answers with its saved result
  * or error, and one retry per original runs at a time. Refusals before the
@@ -230,13 +228,8 @@ export async function retryLastMetersTest(
   if (!assessment.input || !original.userPhoto) {
     throw new LastMetersRetryError(409, assessment.reason ?? "This test cannot be replayed.");
   }
-  const pinnedPanoId =
-    panoramaMode === "original" ? assessment.originalPanorama.panoId : undefined;
-  if (panoramaMode === "original" && !pinnedPanoId) {
-    throw new LastMetersRetryError(
-      409,
-      assessment.originalPanorama.reason ?? "The original panorama is unknown.",
-    );
+  if (panoramaMode === "original") {
+    throw new LastMetersRetryError(409, assessment.originalPanorama.reason);
   }
 
   const release = dependencies.limiter.acquire();
@@ -262,7 +255,7 @@ export async function retryLastMetersTest(
       // Past the deadline the lease stops being renewed and the run is saved
       // as failed, which frees its original for a new retry.
       outcome = await withRenewedLease(dependencies.runs, idempotencyKey, () => {
-        work = runRetry(original, originalId, panoramaMode, pinnedPanoId, assessment, dependencies);
+        work = runRetry(original, originalId, panoramaMode, assessment, dependencies);
         return withDeadline(work, dependencies.maxRunMs);
       });
     } catch (error) {
@@ -318,38 +311,13 @@ async function runRetry(
   original: lastMetersTestLogInterface,
   originalId: string,
   panoramaMode: RetryPanoramaMode,
-  pinnedPanoId: string | undefined,
   assessment: ReturnType<typeof assessReplay>,
   dependencies: RetryDependencies,
 ): Promise<RetryResult> {
-  // Checked here, before any paid call, and then handed to the pipeline so
-  // it runs on exactly this metadata instead of looking the panorama up again.
-  let pinnedPanorama: StreetViewMetadata | undefined;
-  if (pinnedPanoId) {
-    try {
-      pinnedPanorama = await dependencies.fetchPanoramaById(pinnedPanoId);
-    } catch (error: any) {
-      const retired =
-        typeof error?.code === "string" && error.code.startsWith("STREET_VIEW_PANO_");
-      if (retired) {
-        throw new LastMetersRetryError(
-          409,
-          `${error.message} Retry with a fresh panorama instead.`,
-          "original_panorama_retired",
-        );
-      }
-      throw new LastMetersRetryError(
-        502,
-        `Could not check the original panorama with Google Street View: ${error?.message ?? "unknown error"}.`,
-      );
-    }
-  }
-
   const result = await dependencies.runLastMeters(
     replayRequest(assessment.input!),
     original.userPhoto!,
     {
-      pinnedPanorama,
       retry: {
         retryOf: originalId,
         panoramaMode,
@@ -358,9 +326,6 @@ async function runRetry(
       },
     },
   );
-  // Approach and aligned trials attach their panorama after answering; wait
-  // for it so the history shows which panorama this retry got.
-  if (result.kind === "response") await result.reviewPanorama;
   if (!result.testLogId) {
     throw new LastMetersRetryError(500, "The retry ran but its result could not be saved.");
   }

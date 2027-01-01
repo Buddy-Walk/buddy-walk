@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
-import { LastMetersSensors, validPoint } from "../utils/lastMetersSafety";
-import { mobileResponseSensorReasons } from "../utils/mobileLastMetersGuidance";
+import { LastMetersSensors, turnedSincePhoto, validPoint } from "../utils/lastMetersSensors";
+import { entranceGuidanceText } from "../utils/entranceGuidance";
 import {
   View,
   ScrollView,
@@ -519,17 +519,9 @@ export default function MainScreen({ navigation }: Props) {
     [],
   );
 
-  const lastMetersVoiceResponseRef = useRef<{
-    output: string;
-    speechText: string;
-  } | null>(null);
-
   /** Answers go through app TTS so pause/replay actually control them. */
   const speakAnswer = useCallback((text: string) => {
-    const lastMeters = lastMetersVoiceResponseRef.current;
-    speakContent(lastMeters?.output === text ? lastMeters.speechText : text, {
-      preferDevice: true,
-    });
+    speakContent(text, { preferDevice: true });
   }, []);
 
   const toggleResponseSpeech = useCallback(async () => {
@@ -576,7 +568,6 @@ export default function MainScreen({ navigation }: Props) {
   useEffect(() => {
     if (!aiResponse) {
       lastAutoSpokenRef.current = "";
-      lastMetersVoiceResponseRef.current = null;
       return;
     }
     if (lastAutoSpokenRef.current !== aiResponse) {
@@ -952,7 +943,6 @@ export default function MainScreen({ navigation }: Props) {
       setCurrentMessageId("");
       chatLogEligibleRef.current = false;
       lastAutoSpokenRef.current = "";
-      lastMetersVoiceResponseRef.current = null;
       cameraReadyRef.current = false;
       if (options?.announceReset) {
         const useReader = Platform.OS !== "web" && isScreenReaderActive();
@@ -1483,7 +1473,7 @@ export default function MainScreen({ navigation }: Props) {
     return { stop, onProgress, isCurrent };
   }
 
-  /** Analyze the original capture, then check current sensors only before speaking a precise turn. */
+  /** Send the photo with the location and compass reading it was taken with, then speak the answer for the way the phone points now. */
   async function handleLastMetersNavigation(destinationOverride?: string) {
     if (!navigation.isFocused()) return;
     if (cancelLastMetersRequest()) {
@@ -1512,6 +1502,14 @@ export default function MainScreen({ navigation }: Props) {
       });
       return;
     }
+    const loc = capturedPhotoLocationRef.current ?? locationRef.current;
+    const position = loc && { lat: loc.coords.latitude, lng: loc.coords.longitude };
+    if (!position || !validPoint(position)) {
+      speak(LAST_METERS_STATUS.missing_location, {
+        preferDevice: true,
+      });
+      return;
+    }
     setUserInput(rawDestination);
 
     const controller = new AbortController();
@@ -1523,11 +1521,9 @@ export default function MainScreen({ navigation }: Props) {
       if (responsePresented || !isCurrent()) return;
       responsePresented = true;
       stopProgress();
-      const speechText = getLastMetersVoiceText(event);
-      const output = event.type === "safety_gate" ? event.backendOutput : speechText;
-      lastMetersVoiceResponseRef.current = { output, speechText };
+      const output = getLastMetersVoiceText(event);
       // Match the existing direct-response pattern: the aiResponse effect must not
-      // speak the full backend text again or interrupt the selected prompt.
+      // speak the answer again.
       lastAutoSpokenRef.current = output;
       voicePreambleRef.current = "";
       setAiResponse(output);
@@ -1537,12 +1533,10 @@ export default function MainScreen({ navigation }: Props) {
     setLastMetersLoading(true);
 
     try {
-      const loc = capturedPhotoLocationRef.current;
       const metadata = capturedSensorMetadataRef.current;
       /** Combine the immutable capture timestamps with the latest genuine phone readings. */
       const makeSensors = (): LastMetersSensors | undefined => {
-        // Capture-time metadata must travel even when the live watch has dropped;
-        // otherwise the API collapses current-GPS loss into capture_metadata_missing.
+        // Capture-time metadata must travel even when the live watch has dropped.
         if (!metadata) return undefined;
         const latest = locationRef.current;
         if (!latest) {
@@ -1556,19 +1550,14 @@ export default function MainScreen({ navigation }: Props) {
           };
         }
         return { ...metadata, latestPosition: { lat: latest.coords.latitude, lng: latest.coords.longitude,
-          accuracy: latest.coords.accuracy ?? loc?.coords.accuracy ?? -1, timestamp: latest.timestamp },
+          accuracy: latest.coords.accuracy ?? loc.coords.accuracy ?? -1, timestamp: latest.timestamp },
           latestHeading: headingRef.current ?? -1, latestHeadingTimestamp: headingTimestampRef.current,
           latestHeadingReference: headingReferenceRef.current,
           latestHeadingAccuracyLevel: headingAccuracyRef.current };
       };
-      const position = { lat: loc?.coords.latitude ?? NaN, lng: loc?.coords.longitude ?? NaN };
       const captureHeading = capturedPhotoHeadingRef.current ?? undefined;
       const sensors = makeSensors();
       const requestedAt = Date.now();
-      if (!loc || !validPoint(position)) {
-        presentResponse({ type: "recapture_required" });
-        return;
-      }
 
       const data = await sendLastMetersRequest(
         {
@@ -1587,16 +1576,13 @@ export default function MainScreen({ navigation }: Props) {
       );
 
       if (!isCurrent()) return;
-      if (mobileResponseSensorReasons(data, makeSensors(), position, captureHeading, loc.coords.accuracy ?? undefined, requestedAt).length) {
-        presentResponse({ type: "recapture_required" });
-        return;
-      }
       if (data.output) {
-        if (data.guidanceKind === "withheld" || data.safetyReasons?.length || data.warning) {
-          presentResponse({ type: "safety_gate", reasons: data.safetyReasons, warning: data.warning, backendOutput: data.output });
-        } else {
-          presentResponse({ type: "navigation_result", output: data.output });
-        }
+        // The phone may have turned during the wait, and the server cannot know.
+        const turned = turnedSincePhoto(makeSensors(), position, captureHeading, loc.coords.accuracy ?? undefined, requestedAt);
+        presentResponse({
+          type: "navigation_result",
+          output: data.entranceGuidance ? entranceGuidanceText(data.entranceGuidance, turned) : data.output,
+        });
 
         setUserInput("");
         setCapturedImage(null);
@@ -1632,7 +1618,6 @@ export default function MainScreen({ navigation }: Props) {
       return;
     }
     const question = raw;
-    lastMetersVoiceResponseRef.current = null;
     setUserInput(question);
     setDisplayQuestion(question);
     submittedInputRef.current = question;

@@ -164,21 +164,6 @@ export async function compressUserPhoto(dataUrl: string): Promise<string> {
   }
 }
 
-/** Panorama grids are large — shrink before Mongo so the dashboard can load them. */
-export async function compressPanoramaPhoto(dataUrl: string): Promise<string> {
-  try {
-    const base64Data = dataUrl.replace(/^data:image\/\w+;base64,/, "");
-    const outputBuffer = await sharp(Buffer.from(base64Data, "base64"))
-      .resize({ width: 1280, withoutEnlargement: true })
-      .jpeg({ quality: 68 })
-      .toBuffer();
-    return `data:image/jpeg;base64,${outputBuffer.toString("base64")}`;
-  } catch (error) {
-    console.error("[LastMetersTestLog] failed to compress panorama for storage:", error);
-    return dataUrl;
-  }
-}
-
 /** The in-memory equivalent of a serverTs range filter. */
 function inDateRange(
   row: lastMetersTestLogInterface,
@@ -219,12 +204,6 @@ export class LastMetersTestLogService {
       userPhoto: input.userPhoto?.startsWith("data:")
         ? await compressUserPhoto(input.userPhoto)
         : input.userPhoto,
-      panoramaPhoto: input.panoramaPhoto?.startsWith("data:")
-        ? await compressPanoramaPhoto(input.panoramaPhoto)
-        : input.panoramaPhoto,
-      destinationPhoto: input.destinationPhoto?.startsWith("data:")
-        ? await compressUserPhoto(input.destinationPhoto)
-        : input.destinationPhoto,
       serverTs: new Date(),
     };
     try {
@@ -424,33 +403,6 @@ export class LastMetersTestLogService {
     if (!row) return { source: "memory", data: null };
     Object.assign(row, update);
     return { source: "memory", data: row };
-  }
-
-  /** Adds a review-only panorama to a trial that returned before matching. */
-  async attachPanorama(
-    id: string,
-    panorama: Pick<
-      lastMetersTestLogInterface,
-      "panoramaPhoto" | "panoramaDate" | "panoramaStatus" | "panoId" | "panoramaCopyright" | "panoramaAgeYears" | "panoramaValidation"
-    > & { panoramaHeadings?: number[] }
-  ): Promise<void> {
-    const update: Partial<lastMetersTestLogInterface> = {
-      ...panorama,
-      panoramaSource: "background",
-      panoramaPhoto: panorama.panoramaPhoto?.startsWith("data:")
-        ? await compressPanoramaPhoto(panorama.panoramaPhoto)
-        : panorama.panoramaPhoto,
-    };
-    try {
-      if (isMongoConnected()) {
-        await lastMetersTestLogModel.findByIdAndUpdate(id, update);
-        return;
-      }
-      const row = this.findMemoryRow(id);
-      if (row) Object.assign(row, update);
-    } catch (e) {
-      console.error("[LastMetersTestLogService] attachPanorama failed:", e);
-    }
   }
 
   private findMemoryRow(id: string): lastMetersTestLogInterface | undefined {

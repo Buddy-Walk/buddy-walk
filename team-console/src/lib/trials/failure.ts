@@ -10,6 +10,8 @@ export interface FailureExplanation {
 const EXPLANATIONS: Record<string, string> = {
   destination_not_verified:
     "Google Places could not confirm the requested destination within the local search area. The name may be ambiguous, the phone location may be inaccurate, or Google may not have returned the business.",
+  direction_unclear:
+    "Buddy Walk could not work out one direction: the places where the user may have stood gave different turns, the entrance was not found, or the phone gave no compass reading. The user heard that it can't tell which way, and the address, instead of a guess.",
   compass_heading_unavailable:
     "The phone did not provide a usable compass reading. Buddy Walk did not calculate a turn because compass heading is required for guidance.",
   heading_sources_disagree:

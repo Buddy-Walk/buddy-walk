@@ -1,6 +1,4 @@
 import type { LastMetersModule, LastMetersProgressEvent } from './lastMetersProgress';
-import { RECAPTURE_MESSAGE } from './lastMetersSafety';
-import { getSafetyGateVoicePrompt } from './safetyGateVoicePrompt';
 
 /** Capture, input and reset statuses keep their existing accessibility routing. */
 export const LAST_METERS_STATUS = {
@@ -16,6 +14,7 @@ export const LAST_METERS_STATUS = {
 
   missing_destination: "Please enter the name of the store or destination first.",
   missing_photo: "Please take a photo of your surroundings first.",
+  missing_location: "Your phone has no location yet. Check that location is on, then tap Last Meters again.",
 
   answer_loading: "Still loading the last answer. Please wait.",
   mic_while_loading: "Still loading your last answer. Wait a moment, then try again.",
@@ -38,7 +37,7 @@ export const LAST_METERS_STATUS = {
 
 export const LAST_METERS_VOICE_PROMPTS = {
   preCheck: 'Checking your location and destination.',
-  currentViewMatch: 'Matching your photo with nearby Street View images.',
+  currentViewMatch: 'Looking at your photo.',
   destinationMatch: 'Locating your destination in the surrounding area.',
   turnDecision: 'Checking the reliability of your navigation directions.',
   guidance: 'Preparing your navigation instructions.',
@@ -54,14 +53,11 @@ const fixedText = {
   ...LAST_METERS_STATUS,
   ...waitingText,
   cancelled: "Last Meters cancelled.",
-  timeout: "Last Meters took too long to answer. The server may be busy. Take a new photo and try again.",
-  recapture_required: RECAPTURE_MESSAGE,
+  timeout: "Last Meters took too long to answer. The server may be busy. Tap Last Meters to try again.",
 };
 
 export type LastMetersResultVoiceEvent =
   | { type: 'navigation_result'; output: string }
-  | { type: 'safety_gate'; reasons?: readonly string[]; warning?: string; backendOutput: string }
-  | { type: 'recapture_required' }
   | { type: 'timeout' }
   | { type: 'error'; message?: string };
 
@@ -82,8 +78,6 @@ export function getLastMetersVoiceText(event: LastMetersVoiceEvent): string {
       return `Got ${event.transcript}. Double-tap Last Meters for entrance guidance, or Submit to ask about the photo.`;
     case 'module_started':
       return LAST_METERS_VOICE_PROMPTS[event.module];
-    case 'safety_gate':
-      return getSafetyGateVoicePrompt(event.reasons, event.warning) ?? event.backendOutput;
     case 'navigation_result':
       return event.output;
     case 'error':
@@ -97,8 +91,6 @@ export function getLastMetersVoiceText(event: LastMetersVoiceEvent): string {
 export function getLastMetersVoicePriority(event: RequestVoiceEvent) {
   switch (event.type) {
     case 'navigation_result':
-    case 'safety_gate':
-    case 'recapture_required':
       return 4;
     case 'cancelled':
     case 'timeout':

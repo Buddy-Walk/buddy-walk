@@ -16,7 +16,9 @@ export const NAVIGATION_MODE_LABELS: Record<NavigationMode, string> = {
 };
 
 export const SCENARIOS = [
+  "test_a_photo",
   "test_a_visible",
+  "direction_unclear",
   "test_a_reference",
   "test_a_sign_text",
   "test_b_approach",

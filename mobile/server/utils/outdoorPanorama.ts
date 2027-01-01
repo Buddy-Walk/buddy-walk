@@ -18,10 +18,17 @@ export function outdoorPanoramaRejection(metadata: OutdoorPanoramaMetadata): str
   return null;
 }
 
-// Rejections that say the panorama itself is gone or unusable. Any other
-// status, such as REQUEST_DENIED or OVER_QUERY_LIMIT, is about the request.
-const PANORAMA_GONE = new Set(["ZERO_RESULTS", "NOT_FOUND", "INVALID_METADATA", "NON_GOOGLE_PANORAMA"]);
-
-export function panoramaIsGone(rejection: string): boolean {
-  return PANORAMA_GONE.has(rejection);
+/** Street View dates are "YYYY" or "YYYY-MM". */
+export function streetViewImageryAgeYears(
+  date: string | undefined,
+  now = new Date()
+): number | undefined {
+  const match = date?.trim().match(/^(\d{4})(?:-(\d{1,2}))?/);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const month = match[2] ? Number(match[2]) : 6;
+  if (!Number.isFinite(year) || month < 1 || month > 12) return undefined;
+  const capturedMonths = year * 12 + (month - 1);
+  const nowMonths = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  return Math.max(0, (nowMonths - capturedMonths) / 12);
 }

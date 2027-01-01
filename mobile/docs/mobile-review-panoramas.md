@@ -1,5 +1,7 @@
 # Mobile Last Meters guidance and panoramas
 
+> History: this describes the pipeline before [ADR 0006](../../docs/adr/0006-last-meters-finds-the-direction-in-three-steps.md). The field policy and the review panoramas are gone. The deploy check still works as described.
+
 The Expo app and `mobile/server` deploy separately. An iOS submission does not deploy API changes. Check the running mobile field policy with:
 
 ```sh

@@ -4,7 +4,6 @@ import test, { type TestContext } from "node:test";
 import { classifyInput } from "../../server/services/lastMetersInputClassification";
 import { LastMetersTrial } from "../../server/services/lastMetersTrial";
 import { lastMetersTestLogService } from "../../server/services/lastMetersTestLog";
-import { strictLastMetersGuidancePolicy } from "../../server/utils/lastMetersGuidancePolicy";
 import type { LastMetersRequestInput } from "../../server/utils/lastMetersReplay";
 
 const NOW = Date.parse("2026-10-27T12:00:00Z");
@@ -23,7 +22,6 @@ async function classify(t: TestContext, destination: string) {
   const trial = new LastMetersTrial({
     request, image: PHOTO,
     options: { retry: { retryOf: "original-1", panoramaMode: "fresh", defaultsApplied: [], replayInput: { receivedAt: NOW } as any } },
-    policy: strictLastMetersGuidancePolicy,
   });
   const result = await resolveLastMetersStep(await classifyInput(trial, request, PHOTO));
   /** End the Trial if classifying did not, so its saved row shows what it logged. */

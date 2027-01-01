@@ -2,7 +2,8 @@ import axios from 'axios';
 import { fetch as expoFetch } from 'expo/fetch';
 import type { LastMetersProgressEvent } from '../utils/lastMetersProgress';
 import { requestLastMetersProgress } from './lastMetersProgress';
-import type { LastMetersSensors } from '../utils/lastMetersSafety';
+import type { LastMetersSensors } from '../utils/lastMetersSensors';
+import type { EntranceGuidance } from '../utils/entranceGuidance';
 import { API_ROOT, apiClient } from './client';
 import { withNetworkRetry } from './retry';
 
@@ -13,12 +14,10 @@ interface LastMetersResponse {
   output?: string;
   error?: string;
   testLogId?: string;
-  mode?: 'approach' | 'exact' | 'aligned';
+  mode?: 'approach' | 'exact';
   warning?: string;
-  safetyReasons?: string[];
-  guidanceKind?: 'withheld' | 'orientation';
-  targetHeading?: number | null;
-  currentHeading?: number;
+  /** Set when the answer is a direction, so that the phone can say it for the way it points now. */
+  entranceGuidance?: EntranceGuidance;
 }
 
 export async function sendLastMetersRequest(

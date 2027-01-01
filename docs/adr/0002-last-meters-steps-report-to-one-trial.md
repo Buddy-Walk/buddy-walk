@@ -4,7 +4,7 @@
 The Trial holds whole objects (the Verified destination, the panorama, the heading comparison) and builds the saved row from them in one place, so steps stop copying fields into dozens of shared variables.
 A step that ends the run early returns that exit as a value, and `runLastMeters` decides what happens next, so every place a run can end is visible in `runLastMeters`.
 
-The steps are:
+The steps were (since [ADR 0006](0006-last-meters-finds-the-direction-in-three-steps.md) they are the photo, Street View and the compass):
 
 - finding the Verified destination and its entrance, including the nearby-branch check
 - the proximity gate (aligned, approach, or exact), with no outside calls
