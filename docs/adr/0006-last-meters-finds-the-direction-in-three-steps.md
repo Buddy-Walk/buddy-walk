@@ -14,8 +14,9 @@ Otherwise the user's location comes from the GPS, the walls on the city's street
 A blind user cannot check a guess.
 So an answer is either one plain direction, or "I can't tell which way" with the address.
 No answer says "probably" or asks for another photo.
-A direction from steps 2 and 3 needs an entrance that was really found: its door or sign in Street View, or its door number on New York City's street plan.
-And at least 8 of 10 spots where the user may stand must give the same turn, to within 45 degrees.
+A direction needs a picture of the place it leads to: the destination's door in the photo, or its door or sign in Street View.
+A photo that shows only the front or a sign waits for Street View to show the destination too, because a sign can be some way from the door.
+When the direction comes from the map, at least 8 of 10 spots where the user may stand must also give the same turn, to within 45 degrees.
 
 The compass is trusted.
 Before, Last Meters matched the photo with a panorama around the user and gave no turn when that match and the compass disagreed (`heading_sources_disagree`).
@@ -40,14 +41,16 @@ These numbers are from before the photo was compared with Street View.
 With that comparison, the 22 Trials gave one more correct direction and no new wrong one: 13 correct, 1 wrong, and 8 times "I can't tell".
 The 28 Trials stayed the same.
 The model recognised the destination in 4 of the 8 photos that show it, and it never said yes in the 36 comparisons where the photo showed something else.
+The wrong direction came from a photo that shows only the destination's logo, and the run had no Street View picture of that store.
+Now such a photo waits for Street View to show the destination too, so that Trial gets no direction. No other direction changed.
+This is no proof, because the rule was written after the mistake was known.
 All of these Trials have now been used, so the next test needs new ones.
 
 Street View often shows no entrance.
 Among the 40 New York City stores in these Trials it shows the door at 26 and only the store or its sign at 9.
 At the other 5 nothing in the pictures identifies the store. At 4 of them Google's pictures are from 2024 and show other shops or a building site.
-This costs little: answered as if Street View never showed the store, the 50 Trials that can be scored give 30 correct directions instead of 32, and no further wrong one.
-The door number on the street plan then takes its place.
-But an answer only says "the entrance" when a picture shows the door. Otherwise it says "the front", and that the door was not seen.
+There, only a photo that shows the door gives a direction.
+An answer only says "the entrance" when a picture shows the door. Otherwise it says "the front", and that the door was not seen.
 
 The entrance that Google Places lists helps where no picture of the address shows the destination.
 It has a preferred one for 39 of the 44 stores in these Trials, which are the 40 in New York City and 4 in New Jersey.
@@ -60,7 +63,7 @@ Retries from the Team console run the same steps.
 A retry with the original's panorama is no longer possible, because no panorama around the user is used.
 
 The street plan comes from New York City's open data, asked for in fixed squares about 2 km wide, so the city never learns where the user is.
-Outside New York City a direction needs a photo that shows the destination, or a picture of it at the entrance that Google lists.
+Outside New York City a direction needs the destination's door in the photo, or a picture of the destination at the entrance that Google lists.
 Without the plan nobody knows whether a street lies in between, so such an answer always tells the user to check for one.
 
 ## Considered Options
@@ -76,8 +79,12 @@ Without the plan nobody knows whether a street lies in between, so such an answe
   Rejected: that point can be in front of the neighbour's door.
 - **Ask for another photo.**
   Rejected: the reason is mostly the GPS or the map, and those stay the same.
+- **Use the city's point for the door number when no picture shows the destination.**
+  Built first and taken out again: at four stores out of seven it was more than 5 meters from the real door, and none of the 7 past Trials that had nothing better got a direction from it.
 - **Use Google's own point for the store when no entrance is found.**
   Rejected: replayed on past Trials, it gave wrong turns.
+- **Only give a direction when a picture shows the door itself.**
+  Rejected: on the 50 Trials that can be scored it gives 24 correct directions instead of 32, and neither rule gives a wrong one.
 - **Take the entrance that Google lists without looking at it.**
   Rejected: in place of the search in Street View it gave 28 correct directions instead of 32 on the 50 Trials that can be scored.
 - **Also look at Google's entrance when Street View shows only the destination's sign.**

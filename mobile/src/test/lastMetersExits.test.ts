@@ -50,7 +50,7 @@ const exits: { name: string; town?: World["town"]; arrange: (world: World) => vo
     arrange: world => { world.replies.entrance_in_photo = entranceInPhoto("yes", ".EE..", "few_steps"); },
   },
   {
-    // On the map the store is too far away, but the photo shows it.
+    // On the map the store is too far away, but the photo shows it, and so does Street View.
     name: "the photo shows the store's front, far away on the map",
     arrange: world => {
       world.places = [placeAt(world.town, { east: 0, north: 290 })];
@@ -66,10 +66,14 @@ const exits: { name: string; town?: World["town"]; arrange: (world: World) => vo
     arrange: world => { world.heading = undefined; },
   },
   {
-    // Google's own point alone is not enough.
-    name: "no turn when neither the city nor Street View shows the entrance",
+    // The city lists the door number, but no picture shows the store.
+    name: "no turn when Street View does not show the store",
+    arrange: world => { world.replies.store_entrance = storeInStreetView(); },
+  },
+  {
+    name: "no direction when the photo shows only the store's front and Street View does not show it",
     arrange: world => {
-      world.places = [placeAt(world.town, { east: 0, north: 12 }, { vicinity: "Old Mill, Sometown" })];
+      world.replies.destination_in_photo = storeInPhoto("yes", "brand", "Corner Books logo", ".ff..", "few_steps");
       world.replies.store_entrance = storeInStreetView();
     },
   },

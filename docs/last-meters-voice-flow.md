@@ -79,7 +79,7 @@ The backend output is spoken as it is:
 
 > I can't tell which way {name} is from here. It is within about {limit}. Its address is {address}. Source: Google Maps.
 
-Instead of the limit it can give the reason: "Your phone gave no compass reading." or "I could not find its entrance on the map."
+Instead of the limit it can give the reason: "Your phone gave no compass reading." or, when neither the photo nor Street View shows where it is, "I could not find its door."
 When another branch is about as close, the answer asks for the street address. Beyond 250 meters it says how far away the destination is.
 No answer says "probably" or asks for another photo.
 

@@ -85,26 +85,26 @@ export class LastMetersService {
 
       // Step 1, the photo: is the store in it, and which signs? The first half of step 2, the store's entrance,
       // does not need the photo, so both run at once.
-      const entranceSearch = isNear ? trial.moduleTimer.time("destinationMatch", async () =>
-        findStoreEntrance(trial, await planLoading, place, mapPoint.location, over.signal)) : undefined;
-      entranceSearch?.catch(() => {}); // Nobody waits for it when the photo already answers.
+      const searchEntrance = () => trial.moduleTimer.time("destinationMatch", async () =>
+        findStoreEntrance(trial, await planLoading, place, mapPoint.location, over.signal));
+      const entranceSearch = isNear ? searchEntrance() : undefined;
+      entranceSearch?.catch(() => {}); // Nobody waits for it when the photo already shows the door.
       const { images, sighting, signs } = await trial.moduleTimer.time("currentViewMatch", async () => {
         const images = await cutPhoto(image);
         const [sighting, signs] = await Promise.all([searchPhoto(trial, images, place), readSigns(trial, images)]);
         return { images, sighting, signs };
       });
-      if (sighting) return await answerFromPhoto(trial, place, sighting, closedNotice, heading);
-      if (!entranceSearch) return await answerTooFar(trial, place, mapPoint.distanceMeters, closedNotice);
+      if (sighting?.doorSeen) return await answerFromPhoto(trial, place, sighting, closedNotice, heading);
+      if (!sighting && !isNear) return await answerTooFar(trial, place, mapPoint.distanceMeters, closedNotice);
 
-      // Step 2, Street View: the entrance, and whether the photo shows that same entrance.
-      const [plan, entrance] = await Promise.all([planLoading, entranceSearch]);
+      // Step 2, Street View: the entrance. When it does not show the store either, any direction would be a guess.
+      const [plan, entrance] = await Promise.all([planLoading, entranceSearch ?? searchEntrance()]);
       if (!entrance) return await answerUnclear(trial, place, "no_entrance", closedNotice);
-      const { camera } = entrance;
-      if (camera) {
-        trial.source("street_view_panorama");
-        const seen = await trial.moduleTimer.time("currentViewMatch", () => comparePhoto(trial, images, place, camera, entrance.point));
-        if (seen) return await answerFromPhoto(trial, place, seen, closedNotice, heading);
-      }
+      trial.source("street_view_panorama");
+      // A photo that does not name the store can still show the same front as Street View.
+      const seen = sighting ?? await trial.moduleTimer.time("currentViewMatch", () =>
+        comparePhoto(trial, images, place, entrance.camera, entrance.point));
+      if (seen) return await answerFromPhoto(trial, place, seen, closedNotice, heading);
 
       // The photo shows something else, so the user's location comes from the GPS, the walls and the door numbers in the photo.
       if (heading === undefined) return await answerUnclear(trial, place, "no_compass", closedNotice);
@@ -135,7 +135,7 @@ export class LastMetersService {
   }
 }
 
-/** The city's street plan around the user. Without it a direction needs the photo, or a picture of the store at the entrance that Google lists. */
+/** The city's street plan around the user. Without it a direction needs the store's door in the photo, or a picture of the store at the entrance that Google lists. */
 async function loadPlan(trial: LastMetersTrial, position: LatLng): Promise<CityPlan> {
   const startedAt = Date.now();
   let plan = emptyCityPlan(position);

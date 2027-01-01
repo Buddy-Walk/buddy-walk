@@ -27,7 +27,7 @@ export interface Turn {
 }
 
 /** `heading` is the compass when the photo was taken. */
-export function decideTurn(plan: CityPlan, spots: readonly Spot[], entrance: Entrance, heading: number): Turn {
+export function decideTurn(plan: CityPlan, spots: readonly Spot[], entrance: Pick<Entrance, "spots">, heading: number): Turn {
   const weightAt = new Float64Array(360);
   const distances: { meters: number; weight: number }[] = [];
   let acrossStreet = 0;
@@ -57,7 +57,7 @@ export function decideTurn(plan: CityPlan, spots: readonly Spot[], entrance: Ent
 }
 
 /** Logs the turn, so that a reviewer sees why there was one or not. */
-export function logTurn(trial: Pick<LastMetersTrial, "step">, { degrees, agree, withinMeters, acrossStreet }: Turn, entrance: Entrance): void {
+export function logTurn(trial: Pick<LastMetersTrial, "step">, { degrees, agree, withinMeters, acrossStreet }: Turn, entrance: Pick<Entrance, "source">): void {
   // Rounded down, so that a log never says 8 of 10 agree when there were too few for a turn.
   const outOfTen = (share: number) => `${Math.floor(share * 10 + 0.01)} of 10`;
   trial.step({

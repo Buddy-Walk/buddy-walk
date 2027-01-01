@@ -22,9 +22,9 @@ export interface Entrance {
   point: Point;
   /** Everywhere it may be, with shares that add up to 1. */
   spots: { point: Point; share: number }[];
-  source: "street_view_door" | "street_view_sign" | "door_number";
-  /** The camera that shows it. Not set for the city's point: the door in front of that can be the neighbour's. */
-  camera?: StreetCamera;
+  source: "street_view_door" | "street_view_sign";
+  /** The camera that shows it. */
+  camera: StreetCamera;
 }
 
 /** Which way from the middle of the pictures, and whether that is a door or only a sign. */
@@ -46,14 +46,12 @@ const AROUND_ENTRANCE_METERS = [10, 20];
 const MOST_TURN_DEGREES = 20;
 /**
  * How far off the best guess may be, and how often the entrance is in another
- * part of the same building's wall. On past Trials the city's point for the
- * door number was more than 5 m from the real door at four stores out of seven,
- * and a door or sign found in Street View was never more than 4 m from it.
+ * part of the same building's wall. On past Trials a door or sign found in
+ * Street View was never more than 4 m from the real door.
  */
 const SURENESS = {
   street_view_door: { spreadMeters: 3, elsewhere: 0.1 },
   street_view_sign: { spreadMeters: 5, elsewhere: 0.15 },
-  door_number: { spreadMeters: 4, elsewhere: 0.5 },
 };
 /** The next part of the wall is a likelier place for the entrance than the far end. */
 const ELSEWHERE_METERS = 20;
@@ -185,7 +183,7 @@ export function entranceOnPlan(plan: CityPlan, door: DoorPoint, view: StreetView
   const meets = plan.outlines.length ? wallsAt(plan, view, sighting.degrees, FARTHEST_CAMERA_METERS + 10) : [wallThroughDoor(door, view, sighting.degrees)];
   const walls = meets.filter(({ outside }) => distanceMeters(outside, door.point) <= FARTHEST_ENTRANCE_METERS);
   const wall = walls.find(({ inside }) => plan.isInBuilding(inside, door.building)) ?? walls[0];
-  return wall && entranceAt(plan, door, wall.outside, sighting.door ? "street_view_door" : "street_view_sign");
+  return wall && { ...entranceAt(plan, door, wall.outside, sighting.door ? "street_view_door" : "street_view_sign"), camera: view.camera };
 }
 
 /** The same without the city's plan: the wall then runs through the door's point, straight across the view. */
@@ -196,7 +194,7 @@ function wallThroughDoor(door: DoorPoint, { camera, heading }: StreetView, degre
 }
 
 /** The best guess, spots around it, and the rest of the wall, nearer parts more than farther ones. */
-export function entranceAt(plan: CityPlan, door: DoorPoint, point: Point, source: Entrance["source"]): Entrance {
+export function entranceAt(plan: CityPlan, door: DoorPoint, point: Point, source: Entrance["source"]): Omit<Entrance, "camera"> {
   const { spreadMeters, elsewhere } = SURENESS[source];
   const wall = streetWall(plan, door.building).map(other => ({ point: other, meters: distanceMeters(other, point) })).filter(({ meters }) => meters > spreadMeters)
     .map(other => ({ point: other.point, weight: Math.exp(-other.meters / ELSEWHERE_METERS) }));
@@ -227,8 +225,7 @@ async function lookForStore(trial: StepLog, plan: CityPlan, place: EntrancePlace
   const sighting = await askAboutPictures(trial, { name: "store_entrance", ...viewOf(view) },
     async () => entranceRequest(await takePictures(view), place), reply => readEntranceReply(reply, place),
     ({ degrees }) => Math.round(view.heading + degrees + 360) % 360);
-  const entrance = sighting && entranceOnPlan(plan, door, view, sighting);
-  return entrance && { ...entrance, camera: view.camera };
+  return sighting && entranceOnPlan(plan, door, view, sighting);
 }
 
 /** The entrance that Google lists for the store: of several, the one nearest to where the address is. */
@@ -276,17 +273,17 @@ async function lookAtGoogleEntrance(trial: StepLog, plan: CityPlan, place: Entra
 
 /**
  * Looks for the store's own entrance in Street View: in front of its address
- * first, then where Google lists an entrance. Without a picture that shows the
- * store, it is the city's point for the door number. When the city does not
- * list the address either, there is no entrance: Google's own point alone gave
- * wrong turns on past Trials. `stop` ends the search once nobody needs it.
+ * first, then where Google lists an entrance. There is none without a picture
+ * that shows the store, because a point on a map is not enough: on past Trials
+ * the city's point for the door number was more than 5 m from the real door at
+ * four stores out of seven, and Google's own point gave wrong turns. `stop`
+ * ends the search once nobody needs it.
  */
 export async function findStoreEntrance(
   trial: StepLog, plan: CityPlan, place: EntrancePlace, pin: LatLng, stop: AbortSignal,
 ): Promise<Entrance | undefined> {
   const pinPoint = toPoint(plan.middle, pin);
-  const listed = doorAt(plan, place.placeAddress);
-  const door = listed ?? doorNearPin(plan, pinPoint);
+  const door = doorAt(plan, place.placeAddress) ?? doorNearPin(plan, pinPoint);
   if (door) {
     const cameras = await findCameras(plan, cameraSearchPoints(plan, door));
     for (const view of entranceViews(plan, door, cameras, turnFor(place.placeName))) {
@@ -295,6 +292,5 @@ export async function findStoreEntrance(
       if (entrance) return entrance;
     }
   }
-  const listedByGoogle = stop.aborted ? undefined : await lookAtGoogleEntrance(trial, plan, place, door?.point ?? pinPoint, stop);
-  return listedByGoogle ?? (listed && entranceAt(plan, listed, listed.point, "door_number"));
+  return stop.aborted ? undefined : lookAtGoogleEntrance(trial, plan, place, door?.point ?? pinPoint, stop);
 }

@@ -94,15 +94,48 @@ test("an address the city does not know only gets a turn when Street View shows 
   world.replies.store_entrance = storeInStreetView();
   const notSeen = await runOnElmStreet(t, world);
   assert.equal(notSeen.body.warning, "direction_unclear");
-  assert.match(notSeen.body.output, /I could not find its entrance on the map\. Source/);
+  assert.match(notSeen.body.output, /I could not find its door\. Source/);
+});
+
+test("there is only a direction when a picture shows where it leads", async t => {
+  const SIGN_IN_STREET_VIEW = { ...DOOR_IN_STREET_VIEW, points_to: "sign" };
+  const answer = async (inPhoto: string | undefined, inStreetView: Record<string, string>, north = 12) => {
+    const world = await elmStreet();
+    world.places = [placeAt(world.town, { east: 0, north })];
+    if (inPhoto) world.replies.destination_in_photo = storeInPhoto("yes", "name", "Corner Books", inPhoto, "few_steps");
+    world.replies.store_entrance = storeInStreetView(inStreetView);
+    const { body, row } = await runOnElmStreet(t, world);
+    if (body.entranceGuidance) return [body.entranceGuidance.what, body.entranceGuidance.degrees];
+    assert.deepEqual([body.warning, row.success, row.error], ["direction_unclear", false, "direction_unclear"]);
+    return body.output;
+  };
+  // The city lists the store's door number, and the GPS and the compass are good. That is not enough.
+  const pause = "I can't tell which way Corner Books is from here. I could not find its door. Its address is 106 Elm St. Source: Google Maps.";
+  assert.equal(await answer(undefined, {}), pause, "nothing shows the store");
+  assert.equal(await answer(".ff..", {}), pause, "the photo shows the store, but no door");
+  assert.equal(await answer(".ff..", {}, 290), pause, "the same when the map puts the store far away");
+
+  assert.deepEqual(await answer(".EE..", {}), ["The entrance of Corner Books", -6], "the photo shows the door");
+  for (const shown of [SIGN_IN_STREET_VIEW, DOOR_IN_STREET_VIEW]) {
+    assert.deepEqual(await answer(".ff..", shown), ["The front of Corner Books", -6], "Street View shows the store as well");
+    assert.deepEqual(await answer(".ff..", shown, 290), ["The front of Corner Books", -6]);
+    assert.ok(Array.isArray(await answer(undefined, shown)), "only Street View shows the store");
+  }
+});
+
+test("a photo that shows the door does not wait for Street View", async t => {
+  const world = await elmStreet();
+  world.replies.destination_in_photo = storeInPhoto("yes", "name", "Corner Books", ".EE..", "few_steps");
+  world.replies.store_entrance = () => new Promise(() => {});
+  assert.equal((await runOnElmStreet(t, world)).body.entranceGuidance.what, "The entrance of Corner Books");
 });
 
 test("another store's door in Street View is not taken for the entrance", async t => {
   const world = await elmStreet();
   world.replies.store_entrance = storeInStreetView({ ...DOOR_IN_STREET_VIEW, evidence: "Elm Pharmacy" });
   world.replies.entrance_in_photo = entranceInPhoto("yes", "..E..");
-  const { step } = await runOnElmStreet(t, world);
-  assert.match(step("turn").response, /Entrance from: door_number\.$/);
+  const { body, step } = await runOnElmStreet(t, world);
+  assert.equal(body.warning, "direction_unclear");
   assert.equal(step("entrance_in_photo"), undefined, "nor is the photo compared with it");
 });
 
@@ -113,7 +146,7 @@ test("the entrance that Google lists counts when Street View shows the store the
     const world = await elmStreet();
     const { body, step, row } = await runOnElmStreet(t, { ...world, googleEntrances, replies: { ...world.replies, store_entrance } });
     const looks = row.steps.filter(({ name }: { name: string }) => name === "store_entrance").map(({ panoId }: { panoId: string }) => panoId);
-    return { guidance: body.entranceGuidance, asked: step("google_entrance"), from: /Entrance from: (\w+)\.$/.exec(step("turn").response)?.[1], looks };
+    return { guidance: body.entranceGuidance, asked: step("google_entrance"), from: /Entrance from: (\w+)\.$/.exec(step("turn")?.response)?.[1], looks };
   };
   const listed = [{ east: -58, north: 9 }, { east: 45, north: 9 }];
   const seen = await run(listed, doorSeenFrom("camera45"));
@@ -123,14 +156,13 @@ test("the entrance that Google lists counts when Street View shows the store the
   assert.ok(Math.abs(seen.guidance.degrees + 97) < 15, `got ${seen.guidance.degrees}`);
   assert.deepEqual([seen.from, seen.guidance.what], ["street_view_door", "The entrance of Corner Books"]);
 
-  // Otherwise everything stays as it is without Google.
+  // Google's point alone is not enough.
   const alone = await run([], storeInStreetView());
-  assert.deepEqual([alone.from, alone.asked.error], ["door_number", "Google lists no entrance for this place."]);
-  assert.ok(alone.guidance.degrees > 70);
+  assert.deepEqual([alone.guidance, alone.asked.error], [undefined, "Google lists no entrance for this place."]);
   const notSeen = await run(listed, storeInStreetView());
-  assert.deepEqual([notSeen.guidance, notSeen.from, notSeen.looks.length], [alone.guidance, "door_number", alone.looks.length + 1]);
+  assert.deepEqual([notSeen.guidance, notSeen.looks.length], [undefined, alone.looks.length + 1]);
   const refused = await run(new Error("Request failed with status code 403"), storeInStreetView());
-  assert.deepEqual([refused.guidance, refused.from, refused.asked.error], [alone.guidance, "door_number", "Request failed with status code 403"]);
+  assert.deepEqual([refused.guidance, refused.asked.error], [undefined, "Request failed with status code 403"]);
 });
 
 test("Google is only asked for an entrance when no camera in front of the address shows the store", async t => {
@@ -154,7 +186,6 @@ test("an answer only speaks of the entrance when a picture shows the door", asyn
   const withoutDoor = ["The front of Corner Books", "I can't see its door in Street View"];
   assert.deepEqual((await answer(DOOR_IN_STREET_VIEW)).slice(0, 2), ["street_view_door", "The entrance of Corner Books"]);
   assert.deepEqual(await answer({ ...DOOR_IN_STREET_VIEW, points_to: "sign" }), ["street_view_sign", ...withoutDoor]);
-  assert.deepEqual(await answer({}), ["door_number", ...withoutDoor], "Street View does not show the store at all");
 });
 
 test("Street View pictures are not saved, only a link to what the camera showed", async t => {
