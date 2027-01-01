@@ -26,7 +26,8 @@ If classification says this is a Question, the Last Meters handler hands it to `
 ## Street View
 
 Only Google's own outdoor cameras in front of the destination are used, never contributor photos (`outdoorPanorama.ts`).
-The pictures are not saved. A Trial keeps the camera's ID and a link that opens the same view in Google Maps.
+The pictures are not saved. A Trial keeps the camera's ID, which way it looked at the entrance, and a link that opens the same view in Google Maps.
+The Team console shows that view live beside the user's photo, so the team can check the entrance (`entrance.ts` in `team-console/src/lib/trials/`).
 
 ## Nearby branch
 

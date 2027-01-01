@@ -223,7 +223,8 @@ type StepLog = Pick<LastMetersTrial, "step">;
 /** Asks whether a camera shows the store, and works out where its door or sign is. */
 async function lookForStore(trial: StepLog, plan: CityPlan, place: EntrancePlace, door: DoorPoint, view: StreetView): Promise<Entrance | undefined> {
   const sighting = await askAboutPictures(trial, { name: "store_entrance", ...viewOf(view) },
-    async () => entranceRequest(await takePictures(view), place), reply => readEntranceReply(reply, place));
+    async () => entranceRequest(await takePictures(view), place), reply => readEntranceReply(reply, place),
+    ({ degrees }) => Math.round(view.heading + degrees + 360) % 360);
   return sighting && entranceOnPlan(plan, door, view, sighting);
 }
 

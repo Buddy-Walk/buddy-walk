@@ -1,8 +1,17 @@
 import { useRef, useState } from "react";
 
 import { Button } from "#/components/ui/button";
-import { noPanoramaReason, storedImage } from "#/lib/trials/display";
+import { noPanoramaReason, ranThreeSteps, storedImage } from "#/lib/trials/display";
+import {
+  entranceView,
+  noEntranceReason,
+  streetViewEmbed,
+  streetViewLink,
+} from "#/lib/trials/entrance";
 import type { TrialDetail } from "#/lib/trials/schema";
+
+// Built into the page on purpose: Google only takes this key in the viewer's address.
+const EMBED_KEY: string | undefined = import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY;
 
 function ImageLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -65,6 +74,54 @@ function UserPhoto({ trial }: { trial: TrialDetail }) {
   );
 }
 
+/** The entrance that Last Meters found, live from Google, to compare with the user's photo. */
+function StoreEntrance({ trial }: { trial: TrialDetail }) {
+  const view = entranceView(trial);
+  const src = view && EMBED_KEY ? streetViewEmbed(view, EMBED_KEY) : undefined;
+
+  return (
+    <div className="overflow-hidden rounded-md border">
+      <ImageLabel>
+        <span>Store entrance</span>
+        {view && (
+          <Button
+            asChild
+            size="xs"
+            variant="secondary"
+            className="border-border hover:bg-border-strong"
+          >
+            <a href={streetViewLink(view)} target="_blank" rel="noreferrer">
+              Open in Google Maps
+            </a>
+          </Button>
+        )}
+      </ImageLabel>
+      {src ? (
+        // Keyed, since a frame that changes its address adds a step to the history that Close counts.
+        <iframe
+          key={src}
+          src={src}
+          title="Store entrance in Street View"
+          referrerPolicy="strict-origin-when-cross-origin"
+          allowFullScreen
+          className="block h-50 w-full"
+        />
+      ) : (
+        <Empty>
+          {view
+            ? "The picture needs a key for Google Maps, see the Team console's README."
+            : noEntranceReason(trial)}
+        </Empty>
+      )}
+      {src && (
+        <p className="px-3 py-2 text-xs text-quiet">
+          Live Street View. It opens at the door or sign that the AI found.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function StreetViewImage({
   title,
   field,
@@ -99,6 +156,14 @@ function StreetViewImage({
 }
 
 export function TrialImages({ trial }: { trial: TrialDetail }) {
+  if (ranThreeSteps(trial)) {
+    return (
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))] gap-4">
+        <UserPhoto key={trial._id} trial={trial} />
+        <StoreEntrance trial={trial} />
+      </div>
+    );
+  }
   return (
     <>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))] gap-4">

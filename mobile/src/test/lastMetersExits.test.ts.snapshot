@@ -976,7 +976,8 @@ exports[`Last Meters exit: no turn when the spots the user may stand on disagree
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -1147,7 +1148,8 @@ exports[`Last Meters exit: no turn without a compass reading 1`] = `
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -1388,7 +1390,8 @@ exports[`Last Meters exit: the photo shows the same door as Street View 1`] = `
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -1549,7 +1552,8 @@ exports[`Last Meters exit: the photo shows the store's door 1`] = `
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -1719,7 +1723,8 @@ exports[`Last Meters exit: the photo shows the store's front, far away on the ma
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       }
     ],
     "runKind": "field",
@@ -1858,7 +1863,8 @@ exports[`Last Meters exit: turn 1`] = `
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -2045,7 +2051,8 @@ exports[`Last Meters exit: turn without the city's street plan, to the entrance 
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -2226,7 +2233,8 @@ exports[`Last Meters exit: turn, with a street in between and a closed store 1`]
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       },
       {
         "name": "destination_in_photo",
@@ -2391,7 +2399,8 @@ exports[`Last Meters exit: unexpected error answers 502 1`] = `
         "model": "gpt-4o",
         "success": true,
         "tokenCount": 10,
-        "panoId": "camera0"
+        "panoId": "camera0",
+        "parsedHeading": 350
       }
     ],
     "runKind": "field",

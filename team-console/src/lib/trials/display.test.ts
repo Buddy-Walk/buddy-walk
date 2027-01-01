@@ -35,12 +35,6 @@ describe("a Trial that ran the three steps", () => {
     );
   });
 
-  it("says where to find what Street View showed", () => {
-    expect(noPanoramaReason(answered)).toBe(
-      "Street View pictures are not saved. The steps in Modules B and C link to what the camera showed.",
-    );
-  });
-
   it("keeps the older note for a Trial that saved its panorama after the answer", () => {
     expect(
       noPanoramaReason({
