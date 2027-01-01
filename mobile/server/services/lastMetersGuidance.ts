@@ -19,7 +19,7 @@ const STREET_SHARE = 0.2;
 /** Why there is no turn, when it is not because the spots give different ones. */
 const NO_TURN = {
   no_compass: "Your phone gave no compass reading.",
-  no_entrance: "I could not find its entrance on the map.",
+  no_entrance: "I could not find its door.",
 };
 
 const notes = (...sentences: (string | false)[]) => sentences.filter(Boolean).map(sentence => (sentence as string).trim()).join(" ");
@@ -53,7 +53,7 @@ export function answerFromPhoto(
   }, heading);
 }
 
-/** Most of the places where the user may stand give the same turn. `doorSeen`: Street View shows the door itself, not only the store or nothing of it. */
+/** Most of the places where the user may stand give the same turn. `doorSeen`: Street View shows the door itself, not only the store. */
 export function answerTurn(
   trial: LastMetersTrial, { placeName }: Place, turn: Turn & { degrees: number }, doorSeen: boolean, closedNotice: string, heading: number,
 ): Promise<LastMetersRunResult> {

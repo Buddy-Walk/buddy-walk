@@ -95,11 +95,10 @@ test("the turn is the direction to the entrance minus the compass, when most spo
   assert.ok(decideTurn(PLAN, [at({ east: 0, north: -7 }, 1)], entrance, 0).acrossStreet > 0.95);
 });
 
-test("the city's point for a door number is less sure than a door seen in Street View", () => {
-  const agree = (source: "street_view_door" | "door_number") =>
+test("a sign in Street View is less sure than a door", () => {
+  const agree = (source: "street_view_door" | "street_view_sign") =>
     decideTurn(PLAN, [{ point: { east: 14, north: 6 }, weight: 1 }], entranceAt(PLAN, BOOKS_DOOR, { east: 0, north: 8 }, source), 270).agree;
-  assert.ok(agree("street_view_door") > agree("door_number"));
-  assert.equal(decideTurn(PLAN, [{ point: IN_FRONT, weight: 1 }], entranceAt(PLAN, BOOKS_DOOR, { east: 0, north: 8 }, "door_number"), 0).degrees, null);
+  assert.ok(agree("street_view_door") > agree("street_view_sign"));
 });
 
 test("the log only says that 8 of 10 spots agree when that is enough for a turn", () => {
