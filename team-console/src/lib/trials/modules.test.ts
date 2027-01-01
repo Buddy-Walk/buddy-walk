@@ -280,6 +280,35 @@ describe("buildModules", () => {
       expect(modules.moduleB.metrics[0]).toEqual(["Destination in the user's photo", "Found"]);
     });
 
+    it("counts the entrance search when the photo shows the store without its door", () => {
+      const notFound = [
+        step("store_entrance", { success: false, error: "Not here." }),
+        // No camera to look with.
+        step("google_entrance", { success: false, error: "None listed." }),
+        step("google_entrance"),
+      ];
+      for (const search of notFound) {
+        const noDirection = threeSteps({
+          testScenario: "direction_unclear",
+          steps: [step("proximity_gate"), step("destination_in_photo"), search],
+        });
+        expect(statusesOf(noDirection)).toEqual({
+          step0: "pass",
+          moduleB: "pass",
+          moduleC: "fail",
+          moduleD: "na",
+          moduleE: "na",
+        });
+      }
+
+      const inStreetView = threeSteps({
+        testScenario: "test_a_photo",
+        turnInstruction: "When you took the photo, the front of CVS was straight ahead.",
+        steps: [step("destination_in_photo"), step("store_entrance")],
+      });
+      expect(inStreetView.moduleC.status).toBe("pass");
+    });
+
     it("counts the entrance search for a Trial that recognized the door in Street View", () => {
       const modules = threeSteps({
         testScenario: "test_a_photo",

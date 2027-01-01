@@ -47,7 +47,10 @@ function threeStepModules(trial: Trial): TrialModules {
   const comparison = findStep(steps, "entrance_in_photo");
   const userLocation = findStep(steps, "user_location");
   const entranceSearches = steps.filter((step) => step.name === "store_entrance");
+  const entrance = entranceSearches.at(-1);
   const googleEntrance = findStep(steps, "google_entrance");
+  // The entrance search ends early then, so what it had not found yet is no failure.
+  const photoAnswered = photoSearch?.success && trial.turnInstruction;
   const turn = findStep(steps, "turn");
   const answer = (step: TrialStep | undefined) => step?.response || step?.error || MISSING;
   const found = (step: TrialStep | undefined) =>
@@ -82,12 +85,16 @@ function threeStepModules(trial: Trial): TrialModules {
       ),
     },
     moduleC: {
-      // The search ends early once the photo alone has answered.
-      status: photoSearch?.success ? "na" : statusOf(entranceSearches.at(-1)),
+      // Where Street View has no camera to look with, only Google was asked.
+      status: entrance?.success
+        ? "pass"
+        : (entrance ?? googleEntrance) && !photoAnswered
+          ? "fail"
+          : "na",
       durationMs: timings.destinationMatch,
       title: "Module C · Store Entrance in Street View",
       metrics: [
-        ["Entrance", found(entranceSearches.at(-1))],
+        ["Entrance", found(entrance)],
         ["Entrance listed by Google", googleEntrance ? answer(googleEntrance) : "Not asked for"],
       ],
       raw: steps.filter((step) => step === googleEntrance || entranceSearches.includes(step)),
